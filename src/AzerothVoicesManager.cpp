@@ -2592,6 +2592,16 @@ namespace AzerothVoices
                 if (eventName.compare(0, prefix.size(), prefix) == 0)
                     eventName = eventName.substr(prefix.size());
 
+                if (eventName.compare(0, 6, "event ") == 0 && eventName.size() > 6)
+                {
+                    try {
+                        uint16_t parsedId = static_cast<uint16_t>(std::stoul(eventName.substr(6)));
+                        std::string resolved = GetGameEventName(parsedId);
+                        if (!resolved.empty())
+                            eventName = resolved;
+                    } catch (...) {}
+                }
+
                 request.userPrompt = "A major world event known as '" + eventName + "' has just begun. Speak about '" + eventName + "' in character as an adventurer. Refer to it specifically by name and do not refer to it generically as 'an in-game event' or 'another event'.";
             }
             else if (trigger == "event:game_event_stopped")
@@ -2600,6 +2610,16 @@ namespace AzerothVoices
                 std::string const prefix = "game event stopped: ";
                 if (eventName.compare(0, prefix.size(), prefix) == 0)
                     eventName = eventName.substr(prefix.size());
+
+                if (eventName.compare(0, 6, "event ") == 0 && eventName.size() > 6)
+                {
+                    try {
+                        uint16_t parsedId = static_cast<uint16_t>(std::stoul(eventName.substr(6)));
+                        std::string resolved = GetGameEventName(parsedId);
+                        if (!resolved.empty())
+                            eventName = resolved;
+                    } catch (...) {}
+                }
 
                 request.userPrompt = "The world event known as '" + eventName + "' has just concluded. Speak about '" + eventName + "' in character as an adventurer. Refer to it specifically by name and do not refer to it generically as 'an in-game event' or 'another event'.";
             }
@@ -10747,6 +10767,7 @@ namespace AzerothVoices
             return;
         m_gameEventMapsLoaded = true;
         m_gameEventMaps.clear();
+        m_gameEventNames.clear();
 
         std::string const query =
             "SELECT gec.event, c.map FROM game_event_creature gec JOIN creature c ON gec.guid = c.guid "
@@ -10766,6 +10787,88 @@ namespace AzerothVoices
                 }
             } while (result->NextRow());
         }
+
+        std::unique_ptr<QueryResult> nameResult(WorldDatabase.Query("SELECT entry, description FROM game_event WHERE description IS NOT NULL AND description != ''"));
+        if (nameResult)
+        {
+            do
+            {
+                Field* fields = nameResult->Fetch();
+                uint16_t entry = fields[0].GetUInt16();
+                std::string desc = fields[1].GetCppString();
+                if (!desc.empty())
+                    m_gameEventNames[entry] = desc;
+            } while (nameResult->NextRow());
+        }
+    }
+
+    std::string Manager::GetGameEventName(uint16_t eventId)
+    {
+        EnsureGameEventMapsLoaded();
+
+        std::string name;
+        {
+            std::lock_guard<std::mutex> lock(m_gameEventMapsMutex);
+            auto it = m_gameEventNames.find(eventId);
+            if (it != m_gameEventNames.end())
+                name = it->second;
+        }
+
+        // Fallback to sGameEventMgr if not found in cached SQL
+        if (name.empty())
+        {
+            auto const& events = sGameEventMgr.GetEventMap();
+            if (eventId < events.size() && !events[eventId].description.empty())
+                name = events[eventId].description;
+        }
+
+        // Fallback to static holiday dictionary
+        if (name.empty())
+        {
+            static std::unordered_map<uint16_t, std::string> const s_knownHolidayNames = {
+                { 1, "Midsummer Fire Festival" },
+                { 2, "Feast of Winter Veil" },
+                { 4, "Darkmoon Faire (Elwynn)" },
+                { 5, "Darkmoon Faire (Mulgore)" },
+                { 6, "New Year's Eve Fireworks" },
+                { 7, "Lunar Festival" },
+                { 8, "Love is in the Air" },
+                { 9, "Noblegarden" },
+                { 10, "Children's Week" },
+                { 11, "Harvest Festival" },
+                { 12, "Hallow's End" },
+                { 13, "Elemental Invasion" },
+                { 14, "Stranglethorn Fishing Extravaganza" },
+                { 15, "Stranglethorn Fishing Extravaganza" },
+                { 16, "Gurubashi Arena Booty Run" },
+                { 17, "Scourge Invasion" },
+                { 18, "Call to Arms: Alterac Valley" },
+                { 19, "Call to Arms: Warsong Gulch" },
+                { 20, "Call to Arms: Arathi Basin" },
+                { 22, "Ahn'Qiraj War Effort" },
+            };
+            auto const hit = s_knownHolidayNames.find(eventId);
+            if (hit != s_knownHolidayNames.end())
+                name = hit->second;
+        }
+
+        // Clean up internal technical tags if present
+        if (!name.empty())
+        {
+            size_t todoPos = name.find(" (TODO)");
+            if (todoPos != std::string::npos)
+                name = name.substr(0, todoPos);
+
+            size_t devPos = name.find(" (NPC & GO");
+            if (devPos != std::string::npos)
+                name = name.substr(0, devPos);
+        }
+        else
+        {
+            name = "the world celebration";
+        }
+
+        return name;
     }
 
     void Manager::HandleGameEventState(uint16_t eventId, bool started, std::string const& description)
@@ -10774,14 +10877,8 @@ namespace AzerothVoices
             return;
 
         std::string desc = description;
-        if (desc.empty())
-        {
-            auto const& events = sGameEventMgr.GetEventMap();
-            if (eventId < events.size())
-                desc = events[eventId].description;
-        }
-        if (desc.empty())
-            desc = "event " + std::to_string(eventId);
+        if (desc.empty() || desc.compare(0, 6, "event ") == 0)
+            desc = GetGameEventName(eventId);
 
         EnsureGameEventMapsLoaded();
 

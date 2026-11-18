@@ -130,6 +130,7 @@ namespace AzerothVoices
         void HandlePlayerMapChanged(Player* player);
         void HandleGameEventState(uint16_t eventId, bool started, std::string const& description = "");
         void EnsureGameEventMapsLoaded();
+        std::string GetGameEventName(uint16_t eventId);
 
         bool ForceAmbient(Player* anchor, std::string const& instruction = "");
         bool QueueTest(Player* requester, std::string const& actorName, std::string const& instruction);
@@ -774,9 +775,10 @@ namespace AzerothVoices
         std::array<uint64_t, static_cast<size_t>(PreflightReason::Count)> m_preflightRejections{};
         std::atomic<bool> m_started;
 
-        // Game Event spatial mapping
+        // Game Event spatial mapping & descriptions
         std::mutex m_gameEventMapsMutex;
         std::unordered_map<uint16_t, std::set<uint32_t>> m_gameEventMaps;
+        std::unordered_map<uint16_t, std::string> m_gameEventNames;
         bool m_gameEventMapsLoaded = false;
 
         // Section 25: Emotes and Conversation Facing
