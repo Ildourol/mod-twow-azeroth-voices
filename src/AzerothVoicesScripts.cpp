@@ -165,13 +165,15 @@ namespace AzerothVoices
                     if (IsAvaddonCommand(message))
                     {
                         Manager::Instance().HandleAvaddonSay(player, message);
-                        message.clear();
+                        // Core ChatHandler::ParseCommands asserts *text after this hook; route to silent noop command.
+                        message = ".avnoop";
                         return;
                     }
                     if (IsAddonCommand(message))
                     {
                         HandleAddonCommandFromPlayer(player, message.substr(5));
-                        message.clear();
+                        // Core ChatHandler::ParseCommands asserts *text after this hook; route to silent noop command.
+                        message = ".avnoop";
                         return;
                     }
                 }

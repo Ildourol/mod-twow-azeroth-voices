@@ -342,6 +342,11 @@ namespace AzerothVoices
                     return false;
                 }
 
+                if (std::strcmp(command, "avnoop") == 0)
+                {
+                    return false;
+                }
+
                 if (std::strcmp(command, "av") != 0)
                     return true;
 
