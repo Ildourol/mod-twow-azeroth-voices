@@ -9,8 +9,22 @@
 #include "AzerothVoicesPersonality.h"
 #include "AzerothVoicesSentiment.h"
 
+#include "nlohmann/json.hpp"
+
+#if defined(_WIN32)
+#include <openssl/opensslv.h>
+#if OPENSSL_VERSION_NUMBER < 0x10101000L || !__has_include("httplib.h")
+#define AV_USE_WINHTTP
+#include <winhttp.h>
+#endif
+#endif
+#ifndef AV_USE_WINHTTP
+#ifndef CPPHTTPLIB_OPENSSL_SUPPORT
+#define CPPHTTPLIB_OPENSSL_SUPPORT
+#endif
+#define httplib av_httplib
 #include "httplib.h"
-#include "json.hpp"
+#endif
 
 #include <openssl/err.h>
 #include <openssl/ssl.h>
@@ -19,8 +33,11 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
+#include <climits>
+#include <cstdint>
 #include <memory>
 #include <regex>
 #include <sstream>
@@ -32,6 +49,9 @@ namespace AzerothVoices
 {
     namespace
     {
+#ifdef AV_USE_WINHTTP
+        std::atomic<bool> s_cancelAllRequested{false};
+#else
         std::mutex s_activeClientsMutex;
         std::unordered_set<httplib::Client*> s_activeClients;
 
@@ -55,16 +75,21 @@ namespace AzerothVoices
                 }
             }
         };
+#endif
     }
 
     void Provider::CancelAll()
     {
+#ifdef AV_USE_WINHTTP
+        s_cancelAllRequested.store(true, std::memory_order_relaxed);
+#else
         std::lock_guard<std::mutex> lock(s_activeClientsMutex);
         for (httplib::Client* client : s_activeClients)
         {
             if (client)
                 client->stop();
         }
+#endif
     }
 
     namespace
@@ -76,6 +101,7 @@ namespace AzerothVoices
             std::string base;
             std::string host;
             std::string path;
+            uint16_t port = 0;
             bool secure = false;
             bool local = false;
         };
@@ -444,6 +470,9 @@ namespace AzerothVoices
             parsed.base = scheme + "://" + authority;
             parsed.path = match[3].matched ? match[3].str() : "/";
             parsed.secure = scheme == "https";
+            parsed.port = portStr.empty()
+                ? static_cast<uint16_t>(parsed.secure ? 443 : 80)
+                : static_cast<uint16_t>(std::strtoul(portStr.c_str(), nullptr, 10));
 
             std::string hostLower = Lower(hostPart);
             if (hostLower == "[::1]" || hostLower == "::1" || hostLower == "127.0.0.1" || hostLower == "localhost")
@@ -653,15 +682,124 @@ namespace AzerothVoices
             return Trim(value);
         }
 
+#ifdef AV_USE_WINHTTP
+        struct CloseHttpHandle
+        {
+            void operator()(void* handle) const { WinHttpCloseHandle(handle); }
+        };
+
+        std::wstring ToWide(std::string const& utf8)
+        {
+            int const size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.c_str(), -1, nullptr, 0);
+            if (!size)
+                throw std::invalid_argument("Invalid UTF-8 in provider URL or headers");
+            std::wstring wide(size, L'\0');
+            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.c_str(), -1, wide.data(), size);
+            wide.pop_back();
+            return wide;
+        }
+
+        template <typename AcceptResponse, typename ReceiveContent, typename ContinueRequest>
+        int SendWinHttp(ParsedEndpoint const& endpoint, std::string const& apiKey, std::string const& body,
+                        uint32_t connectTimeoutSec, uint32_t requestTimeoutSec, std::string& error,
+                        AcceptResponse acceptResponse, ReceiveContent receiveContent, ContinueRequest continueRequest)
+        {
+            using HttpHandle = std::unique_ptr<void, CloseHttpHandle>;
+            auto fail = [&error]()
+            {
+                error = "HTTP transport error (WinHTTP " + std::to_string(GetLastError()) + ").";
+                return 0;
+            };
+            auto timeoutMs = [](uint32_t timeoutSec)
+            {
+                return static_cast<int>(std::min<uint64_t>(INT_MAX, static_cast<uint64_t>(timeoutSec) * 1000));
+            };
+
+            HttpHandle session(WinHttpOpen(L"AzerothVoices", WINHTTP_ACCESS_TYPE_NO_PROXY,
+                                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+            if (!session || !WinHttpSetTimeouts(session.get(), timeoutMs(connectTimeoutSec),
+                                                timeoutMs(connectTimeoutSec), timeoutMs(requestTimeoutSec),
+                                                timeoutMs(requestTimeoutSec)))
+                return fail();
+
+            std::string hostForConnect = endpoint.host;
+            if (hostForConnect.size() >= 2 && hostForConnect.front() == '[' && hostForConnect.back() == ']')
+                hostForConnect = hostForConnect.substr(1, hostForConnect.size() - 2);
+
+            HttpHandle connection(WinHttpConnect(session.get(), ToWide(hostForConnect).c_str(), endpoint.port, 0));
+            if (!connection)
+                return fail();
+            HttpHandle request(WinHttpOpenRequest(connection.get(), L"POST", ToWide(endpoint.path).c_str(),
+                                                  nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                  endpoint.secure ? WINHTTP_FLAG_SECURE : 0));
+            DWORD disabledFeatures = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES;
+            if (!request || !WinHttpSetOption(request.get(), WINHTTP_OPTION_DISABLE_FEATURE,
+                                              &disabledFeatures, sizeof(disabledFeatures)))
+                return fail();
+
+            if (apiKey.find_first_of("\r\n") != std::string::npos)
+            {
+                error = "Invalid line break in provider API key.";
+                return 0;
+            }
+            std::wstring headers = L"Accept: application/json\r\nContent-Type: application/json\r\n";
+            if (!apiKey.empty())
+                headers += L"Authorization: Bearer " + ToWide(apiKey) + L"\r\n";
+            DWORD const bodySize = static_cast<DWORD>(body.size());
+            if (!continueRequest())
+                return 0;
+            if (!WinHttpSendRequest(request.get(), headers.c_str(), static_cast<DWORD>(headers.size()),
+                                    const_cast<char*>(body.data()), bodySize, bodySize, 0) ||
+                !WinHttpReceiveResponse(request.get(), nullptr))
+                return fail();
+
+            DWORD status = 0;
+            DWORD length = sizeof(status);
+            if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                     WINHTTP_HEADER_NAME_BY_INDEX, &status, &length, WINHTTP_NO_HEADER_INDEX))
+                return fail();
+
+            DWORD contentLength = 0;
+            length = sizeof(contentLength);
+            if (WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                                    WINHTTP_HEADER_NAME_BY_INDEX, &contentLength, &length, WINHTTP_NO_HEADER_INDEX))
+            {
+                if (!acceptResponse(static_cast<int>(status), contentLength))
+                    return 0;
+            }
+            else if (!acceptResponse(static_cast<int>(status), 0))
+            {
+                return 0;
+            }
+
+            char chunk[8192];
+            while (continueRequest())
+            {
+                DWORD received = 0;
+                if (!WinHttpReadData(request.get(), chunk, sizeof(chunk), &received))
+                    return fail();
+                if (!received)
+                    return static_cast<int>(status);
+                if (!receiveContent(chunk, received))
+                    break;
+            }
+            return 0;
+        }
+#else
         struct ThreadClient
         {
             std::string base;
             std::unique_ptr<httplib::Client> client;
         };
+#endif
     }
 
     bool Provider::InitializeTls(std::string& error)
     {
+#ifdef AV_USE_WINHTTP
+        (void)error;
+        return true;
+#else
 #if defined(OPENSSL_VERSION_MAJOR) && OPENSSL_VERSION_MAJOR >= 3
         static OSSL_PROVIDER* const defaultProvider = OSSL_PROVIDER_load(nullptr, "default");
         if (!defaultProvider)
@@ -680,6 +818,7 @@ namespace AzerothVoices
         OpenSSL_add_all_algorithms();
 #endif
         return true;
+#endif
     }
 
     std::string Provider::BuildBody(Config const& config, ChatRequest const& request, std::string& error)
@@ -900,6 +1039,92 @@ namespace AzerothVoices
 
         try
         {
+            std::string apiKey = config.ResolveApiKey();
+            completion.httpAttemptCount = 1;
+
+            auto const deadline = std::chrono::steady_clock::now() +
+                std::chrono::seconds(std::max<uint32_t>(1, config.requestTimeoutSeconds));
+
+            std::string responseBody;
+            int responseStatus = 0;
+            bool exceededMaxBytes = false;
+            bool deadlineExceeded = false;
+
+#ifdef AV_USE_WINHTTP
+            if (endpoint.secure && !config.caCertFile.empty())
+            {
+                completion.error = "This Windows build uses the Windows certificate store. Import the CA there and clear AzerothVoices.CACertFile.";
+                return finish();
+            }
+
+            std::string transportError;
+            int const status = SendWinHttp(
+                endpoint, apiKey, body, config.connectTimeoutSeconds, config.requestTimeoutSeconds, transportError,
+                [&](int statusCode, uint64_t declaredLen) -> bool {
+                    responseStatus = statusCode;
+                    if (declaredLen > config.maxResponseBytes)
+                    {
+                        exceededMaxBytes = true;
+                        return false;
+                    }
+                    return true;
+                },
+                [&](char const* data, size_t data_length) -> bool {
+                    if (std::chrono::steady_clock::now() > deadline)
+                    {
+                        deadlineExceeded = true;
+                        return false;
+                    }
+                    if (responseBody.size() + data_length > config.maxResponseBytes)
+                    {
+                        exceededMaxBytes = true;
+                        return false;
+                    }
+                    responseBody.append(data, data_length);
+                    return true;
+                },
+                [&]() -> bool {
+                    if (s_cancelAllRequested.load(std::memory_order_relaxed))
+                        return false;
+                    if (std::chrono::steady_clock::now() > deadline)
+                    {
+                        deadlineExceeded = true;
+                        return false;
+                    }
+                    return true;
+                });
+
+            if (exceededMaxBytes)
+            {
+                completion.httpStatus = responseStatus ? responseStatus : 413;
+                completion.error = "provider response exceeded MaxResponseBytes";
+                return finish();
+            }
+
+            if (deadlineExceeded)
+            {
+                completion.httpStatus = 0;
+                completion.error = "request exceeded transport deadline";
+                return finish();
+            }
+
+            if (status <= 0)
+            {
+                completion.httpStatus = responseStatus;
+                completion.error = transportError.empty() ? "HTTP transport error (WinHTTP aborted)" : transportError;
+                return finish();
+            }
+
+            completion.httpStatus = status;
+            completion.rawResponse = responseBody;
+            if (status < 200 || status >= 300)
+            {
+                std::string preview = responseBody.substr(0, std::min<size_t>(responseBody.size(), 512));
+                completion.error = "provider returned HTTP " + std::to_string(status) + ": " +
+                    RedactSecrets(config, preview);
+                return finish();
+            }
+#else
             thread_local ThreadClient slot;
             if (!slot.client || slot.base != endpoint.base)
             {
@@ -918,21 +1143,10 @@ namespace AzerothVoices
             httplib::Headers headers;
             headers.emplace("Accept", "application/json");
             headers.emplace("Content-Type", "application/json");
-            std::string apiKey = config.ResolveApiKey();
             if (!apiKey.empty())
                 headers.emplace("Authorization", "Bearer " + apiKey);
 
-            completion.httpAttemptCount = 1;
-
             ScopedActiveClient activeClientGuard(slot.client.get());
-
-            auto const deadline = std::chrono::steady_clock::now() +
-                std::chrono::seconds(std::max<uint32_t>(1, config.requestTimeoutSeconds));
-
-            std::string responseBody;
-            int responseStatus = 0;
-            bool exceededMaxBytes = false;
-            bool deadlineExceeded = false;
 
             httplib::Request req;
             req.method = "POST";
@@ -1012,6 +1226,7 @@ namespace AzerothVoices
                     RedactSecrets(config, preview);
                 return finish();
             }
+#endif
 
             completion.responseText = ParseResponse(config, request, responseBody, completion.error, &completion.effects);
             completion.request.parsedEffects = completion.effects;

@@ -40,7 +40,7 @@
 #include "SharedDefines.h"
 #include "SpellMgr.h"
 #include "WorldPacket.h"
-#include "json.hpp"
+#include "nlohmann/json.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -2981,9 +2981,9 @@ namespace AzerothVoices
             scope == ChatScope::Say)
         {
             float const distance = m_config->npcDistance;
-            MaNGOS::AllCreaturesInRange check(speaker, distance);
+            MaNGOS::AllWorldObjectsInRange check(speaker, distance);
             std::list<Creature*> creatures;
-            MaNGOS::CreatureListSearcher<MaNGOS::AllCreaturesInRange> searcher(creatures, check);
+            MaNGOS::CreatureListSearcher<MaNGOS::AllWorldObjectsInRange> searcher(creatures, check);
             Cell::VisitGridObjects(speaker, searcher, distance);
 
             for (Creature* creature : creatures)
@@ -4033,9 +4033,9 @@ namespace AzerothVoices
             uint32_t const mapId = candidatePlayer->GetMapId();
             uint32_t const instanceId = CurrentInstanceId(candidatePlayer);
 
-            MaNGOS::AllCreaturesInRange check(candidatePlayer, dist);
+            MaNGOS::AllWorldObjectsInRange check(candidatePlayer, dist);
             std::list<Creature*> creatures;
-            MaNGOS::CreatureListSearcher<MaNGOS::AllCreaturesInRange> searcher(creatures, check);
+            MaNGOS::CreatureListSearcher<MaNGOS::AllWorldObjectsInRange> searcher(creatures, check);
             Cell::VisitGridObjects(candidatePlayer, searcher, dist);
 
             std::vector<Creature*> found;
@@ -6129,7 +6129,7 @@ namespace AzerothVoices
             return false;
         if (unit->IsCharmed())
             return false;
-        if (unit->HasUnitState(UNIT_STAT_MOVING | UNIT_STAT_STUNNED | UNIT_STAT_CONFUSED | UNIT_STAT_FLEEING))
+        if (unit->HasUnitState(UNIT_STATE_MOVING | UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING))
             return false;
         if (!unit->IsStopped())
             return false;
@@ -6255,7 +6255,7 @@ namespace AzerothVoices
         if (isBot && bot && request.scope == ChatScope::Say && m_config->emotesRoleplayText &&
             request.parsedEffects.hasRoleplay && !request.parsedEffects.roleplay.empty())
         {
-            if (bot->GetSession() && !bot->GetSession()->IsFingerprintBanned())
+            if (bot->GetSession())
             {
                 float const emoteRange = sWorld.getConfig(CONFIG_FLOAT_LISTEN_RANGE_TEXTEMOTE);
                 bool const allowTwoSide = sWorld.getConfig(CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_CHAT);
@@ -7017,7 +7017,7 @@ namespace AzerothVoices
                     }
                     WorldPacket packet;
                     ChatMsg type = request.scope == ChatScope::Raid ? CHAT_MSG_RAID : CHAT_MSG_PARTY;
-                    ChatHandler::BuildChatPacket(packet, type, text, LANG_UNIVERSAL,
+                    ChatHandler::BuildChatPacket(packet, type, text.c_str(), LANG_UNIVERSAL,
                         bot->GetChatTag(), bot->GetObjectGuid(), bot->GetName());
                     int subgroup = request.scope == ChatScope::Party
                         ? group->GetMemberGroup(bot->GetObjectGuid()) : -1;
@@ -7046,10 +7046,10 @@ namespace AzerothVoices
                     {
                         if (!guild->HasRankRight(bot->GetRank(), GR_RIGHT_OFFCHATSPEAK))
                             return false;
-                        guild->BroadcastToOfficers(bot->GetSession(), text, LANG_UNIVERSAL);
+                        guild->BroadcastChatMsgToOfficers(bot->GetSession(), text.c_str(), LANG_UNIVERSAL);
                     }
                     else
-                        guild->BroadcastToGuild(bot->GetSession(), text, LANG_UNIVERSAL);
+                        guild->BroadcastToGuild(bot->GetSession(), text.c_str(), LANG_UNIVERSAL);
                     NoteActorSpoke(request.actor.guid, Clock::now());
                     return true;
                 }
@@ -7061,10 +7061,10 @@ namespace AzerothVoices
                     if (!HasRealPlayerAudience(bot, request.scope, channelName, 0.0f))
                         return false;
                     ChannelMgr* manager = channelMgr(bot->GetTeam());
-                    Channel* channel = manager ? manager->GetOrCreateChannel(channelName) : nullptr;
+                    Channel* channel = manager ? manager->GetJoinChannel(channelName) : nullptr;
                     if (!channel)
                         return false;
-                    channel->AsyncSay(bot->GetObjectGuid(), text.c_str(), LANG_UNIVERSAL, true);
+                    channel->Say(bot->GetObjectGuid(), text.c_str(), LANG_UNIVERSAL, true);
                     NoteActorSpoke(request.actor.guid, Clock::now());
                     return true;
                 }
@@ -8282,7 +8282,7 @@ namespace AzerothVoices
             return false;
         }
 
-        QueryResult* result = CharacterDatabase.PQuery(
+        std::unique_ptr<QueryResult> result = CharacterDatabase.PQuery(
             "SELECT `bot_name` FROM `azeroth_voices_addon_contacts` "
             "WHERE `player_guid`='%llu' AND `bot_guid`='%llu' LIMIT 1",
             static_cast<unsigned long long>(playerGuid),
@@ -8293,7 +8293,6 @@ namespace AzerothVoices
             return false;
         }
         botName = result->Fetch()[0].GetCppString();
-        delete result;
 
         if (Player* onlineBot = ObjectAccessor::FindPlayer(ObjectGuid(botGuid)))
         {
@@ -8586,7 +8585,7 @@ namespace AzerothVoices
                 // 2. Query persistent contacts
                 if (m_addonDatabaseAvailable)
                 {
-                    QueryResult* result = CharacterDatabase.PQuery(
+                    std::unique_ptr<QueryResult> result = CharacterDatabase.PQuery(
                         "SELECT `bot_guid`,`bot_name` FROM `azeroth_voices_addon_contacts` "
                         "WHERE `player_guid`='%llu' ORDER BY `bot_name` LIMIT %u",
                         static_cast<unsigned long long>(playerGuid),
@@ -8604,7 +8603,6 @@ namespace AzerothVoices
                                 ordered.push_back({ bGuid, bName });
                             }
                         } while (result->NextRow());
-                        delete result;
                     }
                 }
 
@@ -10912,7 +10910,7 @@ namespace AzerothVoices
 
                 // 1. Dungeon, Raid, Battleground & Arena Isolation:
                 // Skip players running inside any instanced content (dungeon, raid, battleground, arena)
-                if (map->IsDungeon() || map->IsBattleGround() || map->Instanceable() || player->InBattleGround() || player->InArena())
+                if (map->IsDungeon() || map->IsBattleGround() || map->Instanceable() || player->InBattleGround())
                     continue;
 
                 // 2. Proximity / Continent Filtering:
@@ -11125,9 +11123,9 @@ namespace AzerothVoices
 
         float const playerDist = m_config->proximityPlayerDistance > 0.0f
             ? m_config->proximityPlayerDistance : 25.0f;
-        MaNGOS::AllCreaturesInRange check(anchor, playerDist);
+        MaNGOS::AllWorldObjectsInRange check(anchor, playerDist);
         std::list<Creature*> creatures;
-        MaNGOS::CreatureListSearcher<MaNGOS::AllCreaturesInRange> searcher(creatures, check);
+        MaNGOS::CreatureListSearcher<MaNGOS::AllWorldObjectsInRange> searcher(creatures, check);
         Cell::VisitGridObjects(anchor, searcher, playerDist);
 
         std::vector<Creature*> eligible;
@@ -11167,9 +11165,9 @@ namespace AzerothVoices
         {
             float const interNpcDist = m_config->proximityInterNpcDistance > 0.0f
                 ? m_config->proximityInterNpcDistance : 25.0f;
-            MaNGOS::AllCreaturesInRange secondCheck(first, interNpcDist);
+            MaNGOS::AllWorldObjectsInRange secondCheck(first, interNpcDist);
             std::list<Creature*> secondCreatures;
-            MaNGOS::CreatureListSearcher<MaNGOS::AllCreaturesInRange> secondSearcher(secondCreatures, secondCheck);
+            MaNGOS::CreatureListSearcher<MaNGOS::AllWorldObjectsInRange> secondSearcher(secondCreatures, secondCheck);
             Cell::VisitGridObjects(first, secondSearcher, interNpcDist);
 
             std::vector<Creature*> secondEligible;
@@ -11514,9 +11512,9 @@ namespace AzerothVoices
             uint32_t const mapId = player->GetMapId();
             uint32_t const instanceId = CurrentInstanceId(player);
             float const distance = m_config->bossDialogueMaximumDistance;
-            MaNGOS::AllCreaturesInRange check(player, distance);
+            MaNGOS::AllWorldObjectsInRange check(player, distance);
             std::list<Creature*> creatures;
-            MaNGOS::CreatureListSearcher<MaNGOS::AllCreaturesInRange> searcher(creatures, check);
+            MaNGOS::CreatureListSearcher<MaNGOS::AllWorldObjectsInRange> searcher(creatures, check);
             Cell::VisitGridObjects(player, searcher, distance);
 
             for (Creature* creature : creatures)
@@ -11688,9 +11686,9 @@ namespace AzerothVoices
             return false;
 
         float const distance = m_config->npcDistance;
-        MaNGOS::AllCreaturesInRange check(speaker, distance);
+        MaNGOS::AllWorldObjectsInRange check(speaker, distance);
         std::list<Creature*> creatures;
-        MaNGOS::CreatureListSearcher<MaNGOS::AllCreaturesInRange> searcher(creatures, check);
+        MaNGOS::CreatureListSearcher<MaNGOS::AllWorldObjectsInRange> searcher(creatures, check);
         Cell::VisitGridObjects(speaker, searcher, distance);
 
         std::vector<Creature*> candidates;
@@ -11845,9 +11843,9 @@ namespace AzerothVoices
             return nullptr;
 
         float const distance = m_config->npcDistance;
-        MaNGOS::AllCreaturesInRange check(speaker, distance);
+        MaNGOS::AllWorldObjectsInRange check(speaker, distance);
         std::list<Creature*> creatures;
-        MaNGOS::CreatureListSearcher<MaNGOS::AllCreaturesInRange> searcher(creatures, check);
+        MaNGOS::CreatureListSearcher<MaNGOS::AllWorldObjectsInRange> searcher(creatures, check);
         Cell::VisitGridObjects(speaker, searcher, distance);
 
         std::vector<Creature*> candidates;

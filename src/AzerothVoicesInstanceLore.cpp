@@ -1,6 +1,6 @@
 #include "AzerothVoicesInstanceLore.h"
 
-#include "json.hpp"
+#include "nlohmann/json.hpp"
 
 #include <algorithm>
 #include <cctype>

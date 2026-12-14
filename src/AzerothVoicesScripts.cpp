@@ -311,7 +311,7 @@ namespace AzerothVoices
                 uint32_t quality = 0;
                 if (item && item->GetProto())
                 {
-                    detail = item->GetProto()->Name1 + " x" + std::to_string(count);
+                    detail = std::string(item->GetProto()->Name1 ? item->GetProto()->Name1 : "") + " x" + std::to_string(count);
                     quality = item->GetProto()->Quality;
                     if (item->GetProto()->Quality >= ITEM_QUALITY_EPIC)
                         eventName = "epic_item";

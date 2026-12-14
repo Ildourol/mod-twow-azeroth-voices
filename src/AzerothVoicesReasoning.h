@@ -1,7 +1,7 @@
 #pragma once
 
 #include "AzerothVoicesTypes.h"
-#include "json.hpp"
+#include "nlohmann/json.hpp"
 
 #include <cstdint>
 #include <set>
