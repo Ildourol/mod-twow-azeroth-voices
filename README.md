@@ -578,3 +578,7 @@ Pull requests and issues are warmly welcomed! When contributing:
 ## License
 
 This project is licensed under the open-source **Affero General Public License (AGPLv3)** / **MIT**, matching the underlying custom vMaNGOS ecosystem.
+
+## Database Setup (VMaNGOS)
+
+`Database.AutoUpdate.Enabled = 1` in `mangosd.conf` does **not** auto-import this module's SQL files. Import all files under `data/sql/character/` into your `characters` database manually before starting `mangosd`.
