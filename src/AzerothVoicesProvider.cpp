@@ -15,6 +15,10 @@
 #include <openssl/opensslv.h>
 #if OPENSSL_VERSION_NUMBER < 0x10101000L || !__has_include("httplib.h")
 #define AV_USE_WINHTTP
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #include <winhttp.h>
 #endif
 #endif

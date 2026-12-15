@@ -22,6 +22,7 @@
 #include "Database/DBCStores.h"
 #include "GameEventMgr.h"
 #include "GridNotifiers.h"
+#include "Spells/Spell.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "Guild.h"
@@ -31,6 +32,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapManager.h"
+#include "Movement/spline/MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -39,6 +41,8 @@
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "SpellMgr.h"
+#include "Util.h"
+#include "Utilities/Random.h"
 #include "WorldPacket.h"
 #include "nlohmann/json.hpp"
 
@@ -9839,7 +9843,7 @@ namespace AzerothVoices
             // Quest log diff: accept / objective progress / completion.
             QuestLogSnapshot snapshot;
             snapshot.known = true;
-            QuestStatusMap& quests = bot->getQuestStatusMap();
+            QuestStatusMap& quests = bot->GetQuestStatusMap();
             for (auto const& entry : quests)
             {
                 if (entry.second.m_status == QUEST_STATUS_INCOMPLETE)
