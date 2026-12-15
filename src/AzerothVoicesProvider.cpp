@@ -797,6 +797,7 @@ namespace AzerothVoices
     bool Provider::InitializeTls(std::string& error)
     {
 #ifdef AV_USE_WINHTTP
+        s_cancelAllRequested.store(false, std::memory_order_relaxed);
         (void)error;
         return true;
 #else
