@@ -1630,74 +1630,104 @@ namespace AzerothVoices
         ChatRequest request;
         while (PopRequest(request))
         {
-            if (Clock::now() > request.expires)
+            bool countedInFlight = false;
+            try
             {
-                // R6: Forward queue-expired request to m_completions so Manager thread terminates exchange promptly
-                ChatCompletion completion;
-                completion.request = std::move(request);
-                completion.error = "request expired in the queue";
-                std::lock_guard<std::mutex> lock(m_completionMutex);
-                m_completions.push_back(std::move(completion));
-                continue;
-            }
-
-            ++m_inFlight;
-            ChatCompletion completion;
-            uint32_t retries = 0;
-            uint32_t httpAttempts = 0;
-            bool thinkingFallbackTried = false;
-            do
-            {
-                completion = Provider::Execute(*m_config, request);
-                httpAttempts += completion.httpAttemptCount;
-
-                // V0.7: an official provider may reject the thinking control
-                // itself. Mark that provider/model unsupported for this process
-                // and retry the same request once without any reasoning field.
-                if (!completion.success && !thinkingFallbackTried &&
-                    !request.suppressReasoning &&
-                    Reasoning::DetectProvider(m_config->endpoint) != Reasoning::Provider::None &&
-                    Reasoning::IsParameterReasoningRejection(completion.httpStatus,
-                        completion.rawResponse))
+                if (Clock::now() > request.expires)
                 {
-                    Reasoning::MarkUnsupported(m_config->endpoint, m_config->model);
-                    request.suppressReasoning = true;
-                    thinkingFallbackTried = true;
-                    ++m_thinkingFallbacks;
-                    if (m_config->debug)
-                        sLog.outDebug("[AzerothVoices][THINKING] Provider rejected the reasoning control; "
-                            "retrying request %llu without it and disabling it for %s.",
-                            static_cast<unsigned long long>(request.id),
-                            SanitizeLogText(m_config->model).c_str());
+                    // R6: Forward queue-expired request to m_completions so Manager thread terminates exchange promptly
+                    ChatCompletion completion;
+                    completion.request = std::move(request);
+                    completion.error = "request expired in the queue";
+                    std::lock_guard<std::mutex> lock(m_completionMutex);
+                    m_completions.push_back(std::move(completion));
                     continue;
                 }
 
-                bool retryable = !completion.success &&
-                    (completion.httpStatus == 0 || completion.httpStatus == 429 || completion.httpStatus >= 500);
-                if (!retryable || retries >= m_config->retryMaximum || m_stopping)
-                    break;
-                ++retries;
-                std::this_thread::sleep_for(std::chrono::milliseconds(
-                    m_config->retryBackoffMilliseconds * retries));
-            } while (Clock::now() <= request.expires);
-            if (request.languageActive && m_config->languageRepair && completion.success &&
-                !Language::ResponseValid(completion.responseText, request.languageSecondary, request.languageClassify, request.actor.name, request.speaker.name) &&
-                !m_stopping && Clock::now() <= request.expires) {
-                ChatRequest repair = request;
-                repair.systemPrompt += "\nYour previous response violated the language protocol. Regenerate the answer with the exact classification prefix when requested and Latin Greeklish for Greek output.";
-                completion = Provider::Execute(*m_config, repair);
-                httpAttempts += completion.httpAttemptCount;
-                // Keep the original prompt out of history and diagnostics.
-                completion.request = request;
-                if (!completion.success) {
-                    completion.success = true;
-                    completion.responseText.clear();
+                ++m_inFlight;
+                countedInFlight = true;
+                ChatCompletion completion;
+                uint32_t retries = 0;
+                uint32_t httpAttempts = 0;
+                bool thinkingFallbackTried = false;
+                do
+                {
+                    completion = Provider::Execute(*m_config, request);
+                    httpAttempts += completion.httpAttemptCount;
+
+                    // V0.7: an official provider may reject the thinking control
+                    // itself. Mark that provider/model unsupported for this process
+                    // and retry the same request once without any reasoning field.
+                    if (!completion.success && !thinkingFallbackTried &&
+                        !request.suppressReasoning &&
+                        Reasoning::DetectProvider(m_config->endpoint) != Reasoning::Provider::None &&
+                        Reasoning::IsParameterReasoningRejection(completion.httpStatus,
+                            completion.rawResponse))
+                    {
+                        Reasoning::MarkUnsupported(m_config->endpoint, m_config->model);
+                        request.suppressReasoning = true;
+                        thinkingFallbackTried = true;
+                        ++m_thinkingFallbacks;
+                        if (m_config->debug)
+                            sLog.outDebug("[AzerothVoices][THINKING] Provider rejected the reasoning control; "
+                                "retrying request %llu without it and disabling it for %s.",
+                                static_cast<unsigned long long>(request.id),
+                                SanitizeLogText(m_config->model).c_str());
+                        continue;
+                    }
+
+                    bool retryable = !completion.success &&
+                        (completion.httpStatus == 0 || completion.httpStatus == 429 || completion.httpStatus >= 500);
+                    if (!retryable || retries >= m_config->retryMaximum || m_stopping)
+                        break;
+                    ++retries;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(
+                        m_config->retryBackoffMilliseconds * retries));
+                } while (Clock::now() <= request.expires);
+                if (request.languageActive && m_config->languageRepair && completion.success &&
+                    !Language::ResponseValid(completion.responseText, request.languageSecondary, request.languageClassify, request.actor.name, request.speaker.name) &&
+                    !m_stopping && Clock::now() <= request.expires) {
+                    ChatRequest repair = request;
+                    repair.systemPrompt += "\nYour previous response violated the language protocol. Regenerate the answer with the exact classification prefix when requested and Latin Greeklish for Greek output.";
+                    completion = Provider::Execute(*m_config, repair);
+                    httpAttempts += completion.httpAttemptCount;
+                    // Keep the original prompt out of history and diagnostics.
+                    completion.request = request;
+                    if (!completion.success) {
+                        completion.success = true;
+                        completion.responseText.clear();
+                    }
+                }
+                completion.httpAttemptCount = httpAttempts;
+                --m_inFlight;
+                countedInFlight = false;
+
+                {
+                    std::lock_guard<std::mutex> lock(m_completionMutex);
+                    m_completions.push_back(std::move(completion));
                 }
             }
-            completion.httpAttemptCount = httpAttempts;
-            --m_inFlight;
-
+            catch (std::exception const& e)
             {
+                if (countedInFlight)
+                    --m_inFlight;
+                sLog.outError("[AzerothVoices] WorkerLoop exception: %s", SanitizeLogText(e.what()).c_str());
+                ChatCompletion completion;
+                completion.request = std::move(request);
+                completion.success = false;
+                completion.error = std::string("worker exception: ") + e.what();
+                std::lock_guard<std::mutex> lock(m_completionMutex);
+                m_completions.push_back(std::move(completion));
+            }
+            catch (...)
+            {
+                if (countedInFlight)
+                    --m_inFlight;
+                sLog.outError("[AzerothVoices] WorkerLoop unknown exception.");
+                ChatCompletion completion;
+                completion.request = std::move(request);
+                completion.success = false;
+                completion.error = "unknown worker exception";
                 std::lock_guard<std::mutex> lock(m_completionMutex);
                 m_completions.push_back(std::move(completion));
             }
