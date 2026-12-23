@@ -1236,6 +1236,41 @@ namespace AzerothVoices
         c.emotesInteractiveNpcMirrorCooldown = Positive("AzerothVoices.Emotes.Interactive.NpcMirrorCooldown", 15, 1);
         c.emotesInteractivePvPSpectator = sConfig.GetBoolDefault("AzerothVoices.Emotes.Interactive.PvPSpectatorEnable", false);
 
+        // 26. Voice Proximity Prompts & Concurrent Replies
+        c.voiceProximityEnabled = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.Enable", true);
+        c.voiceProximityMinTokens = Clamped("AzerothVoices.VoiceProximity.MinTokens", 20, 1, 512);
+        c.voiceProximityMaxTokens = Clamped("AzerothVoices.VoiceProximity.MaxTokens", 60, 1, 512);
+        if (c.voiceProximityMinTokens > c.voiceProximityMaxTokens)
+            std::swap(c.voiceProximityMinTokens, c.voiceProximityMaxTokens);
+        c.voiceProximityMaxChars = Clamped("AzerothVoices.VoiceProximity.MaxChars", 0, 0, 240);
+        c.voiceProximityPrePrompt = Trim(sConfig.GetStringDefault("AzerothVoices.VoiceProximity.PrePrompt",
+            "You are <bot name>, a level <bot level> <bot race> <bot class> in <bot subzone>, <bot zone>. <bot personality block>"));
+        c.voiceProximityRpgPrompt = Trim(sConfig.GetStringDefault("AzerothVoices.VoiceProximity.RpgPrompt",
+            "You are <bot name>, an NPC in <bot subzone>, <bot zone>. Reply briefly in character."));
+        c.voiceProximityPrompt = Trim(sConfig.GetStringDefault("AzerothVoices.VoiceProximity.Prompt", ""));
+        c.voiceProximityPostPrompt = Trim(sConfig.GetStringDefault("AzerothVoices.VoiceProximity.PostPrompt", ""));
+        c.voiceProximityIncludeGlobalPrompt = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeGlobalPrompt", false);
+        c.voiceProximityIncludeChannelRules = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeChannelRules", false);
+        c.voiceProximityIncludeLengthGuidance = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeLengthGuidance", false);
+        c.voiceProximityIncludeTargetNote = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeTargetNote", false);
+        c.voiceProximityIncludeDisposition = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeDisposition", true);
+        c.voiceProximityIncludeTone = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeTone", false);
+        c.voiceProximityIncludeTraits = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeTraits", false);
+        c.voiceProximityIncludeBackstory = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeBackstory", false);
+        c.voiceProximityIncludeMemory = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeMemory", false);
+        c.voiceProximityIncludeSentiment = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeSentiment", false);
+        c.voiceProximityIncludeSentimentDelta = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeSentimentDelta", false);
+        c.voiceProximityIncludeHistory = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeHistory", false);
+        c.voiceProximityIncludeSurroundingChat = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeSurroundingChat", false);
+        c.voiceProximityIncludeEnvironment = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeEnvironment", false);
+        c.voiceProximityIncludeTalentSpec = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeTalentSpec", false);
+        c.voiceProximityIncludeLore = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeLore", false);
+        c.voiceProximityIncludeRag = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeRag", false);
+        c.voiceProximityIncludeEffectsOffer = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeEffectsOffer", false);
+        c.voiceProximityIncludeLanguageInstruction = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeLanguageInstruction", false);
+        c.voiceAllowMultiVoice = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.AllowMultiVoice", true);
+        c.voiceMaxConcurrentReplies = Clamped("AzerothVoices.VoiceProximity.MaxConcurrentReplies", 3, 1, 8);
+
         return c;
     }
 

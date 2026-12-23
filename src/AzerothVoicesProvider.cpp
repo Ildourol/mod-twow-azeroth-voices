@@ -831,7 +831,9 @@ namespace AzerothVoices
         try
         {
             ChatRequest prepared = request;
-            if (prepared.kind == RequestKind::Dialogue)
+            bool const vp = prepared.voiceProximity;
+            if (prepared.kind == RequestKind::Dialogue &&
+                (!vp || config.voiceProximityIncludeGlobalPrompt))
             {
                 bool const npcInteraction = prepared.actor.kind == ActorKind::Creature ||
                     prepared.speaker.ResolvedKind() == SpeakerKind::Creature;
@@ -856,7 +858,9 @@ namespace AzerothVoices
             }
 
             std::string const sentimentDeltaInstruction =
-                BuildSentimentDeltaInstruction(prepared.sentimentDeltaLimit);
+                (!vp || config.voiceProximityIncludeSentimentDelta)
+                    ? BuildSentimentDeltaInstruction(prepared.sentimentDeltaLimit)
+                    : std::string();
             if (!sentimentDeltaInstruction.empty())
             {
                 if (!prepared.systemPrompt.empty())
@@ -864,7 +868,8 @@ namespace AzerothVoices
                 prepared.systemPrompt += sentimentDeltaInstruction;
             }
 
-            if (prepared.languageActive) {
+            if (prepared.languageActive &&
+                (!vp || config.voiceProximityIncludeLanguageInstruction)) {
                 std::string secondary = prepared.languageSecondary;
                 std::string previous = prepared.languagePrevious;
                 prepared.systemPrompt += "\n" + Language::Instruction(secondary,
@@ -872,7 +877,10 @@ namespace AzerothVoices
 
             }
 
-            if (prepared.effectsOffer.Any())
+            EffectsOffer const effectiveEffectsOffer =
+                (!vp || config.voiceProximityIncludeEffectsOffer)
+                    ? prepared.effectsOffer : EffectsOffer{};
+            if (effectiveEffectsOffer.Any())
             {
                 bool allowOffer = true;
                 if (!config.apiJsonTemplate.empty())
@@ -885,7 +893,7 @@ namespace AzerothVoices
                 }
                 if (allowOffer)
                 {
-                    std::string const effectsInstruction = BuildEffectsInstruction(prepared.effectsOffer);
+                    std::string const effectsInstruction = BuildEffectsInstruction(effectiveEffectsOffer);
                     if (!effectsInstruction.empty())
                     {
                         if (!prepared.systemPrompt.empty())
@@ -895,7 +903,7 @@ namespace AzerothVoices
                 }
             }
 
-            uint32_t const headroom = CalculateTokenHeadroom(prepared.effectsOffer);
+            uint32_t const headroom = CalculateTokenHeadroom(effectiveEffectsOffer);
 
             Json body;
             if (!config.apiJsonTemplate.empty())

@@ -123,6 +123,12 @@ namespace AzerothVoices
 
         void HandleChat(Player* speaker, ChatScope scope, std::string const& message,
                         std::string const& targetName = "", std::string const& channelName = "");
+        // Patch S1 / Gate D: voice transcript entry point. Uses the same dialogue
+        // pipeline as HandleChat, rejects null/AI/headless speakers, carries a
+        // voice-only hearing radius (0 = configured scope default), and marks the
+        // resulting ChatRequest for per-listener reply delivery.
+        void HandleVoiceTranscript(Player* speaker, ChatScope scope, std::string const& message,
+                                   float hearingRadiusYards = 0.0f);
         void HandleEvent(Player* subject, std::string const& eventName, std::string const& detail = "",
                          uint32_t guildId = 0, uint32_t creatureEntry = 0,
                          uint32_t creatureRank = 0, uint32_t itemQuality = 0);
@@ -217,6 +223,9 @@ namespace AzerothVoices
             std::string message;
             std::string targetName;
             std::string channelName;
+            bool voiceTranscript = false;
+            bool voiceProximity = false;
+            float hearingRadiusYards = 0.0f;
             std::string eventName;
             uint32_t guildId = 0;
             uint32_t creatureEntry = 0;
@@ -406,11 +415,18 @@ namespace AzerothVoices
         };
         void WorkerLoop();
         void DrainIngress();
+        void EnqueueVoiceTranscriptSignal(uint64_t playerGuid, ChatScope scope,
+                                          std::string const& message, float hearingRadiusYards,
+                                          bool voiceProximity = false);
         void ProcessChat(Player* speaker, ChatScope scope, std::string const& message,
-                         std::string const& targetName, std::string const& channelName);
+                         std::string const& targetName, std::string const& channelName,
+                         bool voiceTranscript = false, float hearingRadiusYards = 0.0f,
+                         bool voiceProximity = false);
         bool ProcessPlayerSay(Player* speaker, std::string const& message,
                               std::string const& targetName, std::string const& channelName,
-                              Creature** outHandledNpc = nullptr);
+                              Creature** outHandledNpc = nullptr,
+                              bool voiceTranscript = false, float hearingRadiusYards = 0.0f,
+                              bool voiceProximity = false);
         void ProcessEvent(Player* subject, std::string const& eventName, std::string const& detail,
                           uint32_t guildId, uint32_t creatureEntry, uint32_t creatureRank,
                           uint32_t itemQuality);
@@ -425,7 +441,9 @@ namespace AzerothVoices
                            GroupConversation const* groupScene = nullptr,
                            ActorSnapshot const* targetedNpc = nullptr,
                            std::string const& customContext = "",
-                           ActorSnapshot const* targetedBot = nullptr);
+                           ActorSnapshot const* targetedBot = nullptr,
+                           bool voiceTranscript = false, float hearingRadiusYards = 0.0f,
+                           bool voiceProximity = false);
         void MaybeQueueTargetedNpcObserverComment(Player* speaker, Creature* targetedNpc,
                                                   std::string const& message,
                                                   std::string const& channelName);
@@ -447,7 +465,8 @@ namespace AzerothVoices
         bool PreflightDialogue(ActorSnapshot const& actor, SpeakerSnapshot const& speaker,
                                ChatScope scope, std::string const& channelName,
                                std::string const& trigger, RequestPriority priority,
-                               bool ambient, ExchangeId const& candidateOwner = {});
+                               bool ambient, ExchangeId const& candidateOwner = {},
+                               bool voiceTranscript = false, float hearingRadiusYards = 0.0f);
         bool CanEnqueueDialogue(ActorSnapshot const& actor, RequestPriority priority,
                                 bool ambient, ExchangeId const& candidateOwner = {});
         bool IsValidContinuation(ActorSnapshot const& actor, ExchangeId const& exchangeId) const;
@@ -490,7 +509,9 @@ namespace AzerothVoices
         void OnBarrensDeliveryFailed(ChatRequest const& request);
         void CancelBarrensScene(std::string const& audienceKey, char const* reason, bool failureBackoff = false);
         void HandleBarrensTerminalDrop(ChatRequest const& request, char const* reason);
-        bool QueueBossDirectedReply(Player* speaker, std::string const& message);
+        bool QueueBossDirectedReply(Player* speaker, std::string const& message,
+                                    bool voiceTranscript = false, float hearingRadiusYards = 0.0f,
+                                    bool voiceProximity = false);
         void NoteBossLineDelivered(ChatRequest const& request, std::string const& text);
         void LoadInstanceLore();
         void PruneGeneralPacing();
@@ -560,14 +581,17 @@ namespace AzerothVoices
                                  GroupConversation const* groupScene = nullptr,
                                  ActorSnapshot const* targetedNpc = nullptr,
                                  std::string const& customContext = "",
-                                 ActorSnapshot const* targetedBot = nullptr);
+                                 ActorSnapshot const* targetedBot = nullptr,
+                                 bool voiceTranscript = false, float hearingRadiusYards = 0.0f,
+                                 bool voiceProximity = false);
         std::vector<Candidate> CollectCandidates(Player* speaker, ChatScope scope,
                                                   std::string const& targetName,
                                                   std::string const& message,
                                                   bool ambient, bool allowNpcs,
                                                   uint64_t excludedActor = 0,
                                                   uint32_t guildIdOverride = 0,
-                                                  WorldObject const* dispositionTarget = nullptr);
+                                                  WorldObject const* dispositionTarget = nullptr,
+                                                  bool voiceTranscript = false, float hearingRadiusYards = 0.0f);
         std::string BuildHistoryContext(ChatRequest const& request);
         std::string BuildSurroundingContext(ChatRequest const& request) const;
         std::string BuildEnvironmentContext(ChatRequest const& request) const;

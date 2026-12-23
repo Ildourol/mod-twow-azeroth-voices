@@ -3600,4 +3600,96 @@ AzerothVoices.Emotes.Interactive.NpcMirrorCooldown = 15
 #     Default:     0
 AzerothVoices.Emotes.Interactive.PvPSpectatorEnable = 0
 
+###################################################################################################
+# 26. VOICE PROXIMITY PROMPTS & CONCURRENT REPLIES
+#
+# Dedicated lightweight prompt, token budget, per-block context toggles, and concurrent multi-voice
+# reply settings applied automatically to hidden spoken-only proximity voice transcripts
+# (Say, Yell, Party). Normal typed chat, ambient scenes, Barrens, guild replies, events, and
+# automatic boss lines are unaffected.
+#
+# Set AzerothVoices.VoiceProximity.Enable = 0 for instant rollback to normal typed-chat prompts.
+###################################################################################################
+
+# AzerothVoices.VoiceProximity.Enable
+#     Description: Enables the dedicated VoiceProximity prompt/token overrides for voice-proximity
+#                  transcripts on Say/Yell/Party. 0 = instant rollback to normal typed-chat settings.
+#     Accepted:    0/1
+#     Default:     1
+AzerothVoices.VoiceProximity.Enable = 1
+
+# AzerothVoices.VoiceProximity.MinTokens
+#     Description: Minimum output token budget rolled for voice-proximity replies (clamped 1-512;
+#                  auto-swapped with MaxTokens if MinTokens > MaxTokens).
+#     Accepted:    1-512
+#     Default:     20
+AzerothVoices.VoiceProximity.MinTokens = 20
+
+# AzerothVoices.VoiceProximity.MaxTokens
+#     Description: Maximum output token budget rolled for voice-proximity replies (clamped 1-512).
+#                  Note: AzerothVoices.Reply.ShortTurnTokenCap remains active for short greetings.
+#     Accepted:    1-512
+#     Default:     60
+AzerothVoices.VoiceProximity.MaxTokens = 60
+
+# AzerothVoices.VoiceProximity.MaxChars
+#     Description: Maximum characters per split line for voice-proximity replies (clamped 0-240).
+#                  0 inherits AzerothVoices.Reply.MaximumCharacters.
+#     Accepted:    0-240
+#     Default:     0
+AzerothVoices.VoiceProximity.MaxChars = 0
+
+# AzerothVoices.VoiceProximity.PrePrompt
+#     Description: Role/pre-prompt template for PlayerBot voice-proximity replies.
+#                  Remove <bot personality block> to suppress automatic personality injection.
+AzerothVoices.VoiceProximity.PrePrompt = You are <bot name>, a level <bot level> <bot race> <bot class> in <bot subzone>, <bot zone>. <bot personality block>
+
+# AzerothVoices.VoiceProximity.RpgPrompt
+#     Description: Role/pre-prompt template for NPC voice-proximity replies.
+AzerothVoices.VoiceProximity.RpgPrompt = You are <bot name>, an NPC in <bot subzone>, <bot zone>. Reply briefly in character.
+
+# AzerothVoices.VoiceProximity.Prompt
+#     Description: User prompt template for voice-proximity replies. Empty inherits AiPlayerbot.LLMPrompt.
+#     Default:     empty
+AzerothVoices.VoiceProximity.Prompt =
+
+# AzerothVoices.VoiceProximity.PostPrompt
+#     Description: Optional response cue appended after the user prompt for voice-proximity replies.
+#     Default:     empty
+AzerothVoices.VoiceProximity.PostPrompt =
+
+# Per-block inclusion toggles for voice-proximity requests (all default 0 except IncludeDisposition = 1).
+AzerothVoices.VoiceProximity.IncludeGlobalPrompt = 0
+AzerothVoices.VoiceProximity.IncludeChannelRules = 0
+AzerothVoices.VoiceProximity.IncludeLengthGuidance = 0
+AzerothVoices.VoiceProximity.IncludeTargetNote = 0
+AzerothVoices.VoiceProximity.IncludeDisposition = 1
+AzerothVoices.VoiceProximity.IncludeTone = 0
+AzerothVoices.VoiceProximity.IncludeTraits = 0
+AzerothVoices.VoiceProximity.IncludeBackstory = 0
+AzerothVoices.VoiceProximity.IncludeMemory = 0
+AzerothVoices.VoiceProximity.IncludeSentiment = 0
+AzerothVoices.VoiceProximity.IncludeSentimentDelta = 0
+AzerothVoices.VoiceProximity.IncludeHistory = 0
+AzerothVoices.VoiceProximity.IncludeSurroundingChat = 0
+AzerothVoices.VoiceProximity.IncludeEnvironment = 0
+AzerothVoices.VoiceProximity.IncludeTalentSpec = 0
+AzerothVoices.VoiceProximity.IncludeLore = 0
+AzerothVoices.VoiceProximity.IncludeRag = 0
+AzerothVoices.VoiceProximity.IncludeEffectsOffer = 0
+AzerothVoices.VoiceProximity.IncludeLanguageInstruction = 0
+
+# AzerothVoices.VoiceProximity.AllowMultiVoice
+#     Description: Allows multiple concurrent voice responders and skips the 4s Responsive PartyGate
+#                  shift on Party/Raid so bots/NPCs can overlap naturally. 0 forces max 1 responder.
+#     Accepted:    0/1
+#     Default:     1
+AzerothVoices.VoiceProximity.AllowMultiVoice = 1
+
+# AzerothVoices.VoiceProximity.MaxConcurrentReplies
+#     Description: Maximum concurrent responders per message when AllowMultiVoice = 1 (clamped 1-8).
+#     Accepted:    1-8
+#     Default:     3
+AzerothVoices.VoiceProximity.MaxConcurrentReplies = 3
+
 

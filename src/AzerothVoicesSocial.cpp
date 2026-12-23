@@ -1693,26 +1693,30 @@ namespace AzerothVoices
         return LengthTier::Long;
     }
 
-    DynamicLengthPlan ResolveDynamicLengthPlan(Config const& config, uint32_t tokenRollOverride)
+    DynamicLengthPlan ResolveDynamicLengthPlanForRange(Config const& config,
+                                                       uint32_t tokenRangeMode,
+                                                       uint32_t minTokens,
+                                                       uint32_t maxTokens,
+                                                       uint32_t tokenRollOverride)
     {
         DynamicLengthPlan plan;
-        uint32_t const minTokens = std::max<uint32_t>(1, config.minTokens);
-        uint32_t const maxTokens = std::max<uint32_t>(minTokens, config.maxTokens);
+        uint32_t const low = std::max<uint32_t>(1, std::min(minTokens, maxTokens));
+        uint32_t const high = std::max<uint32_t>(low, std::max(minTokens, maxTokens));
 
         if (tokenRollOverride > 0)
         {
             plan.tokens = tokenRollOverride;
         }
-        else if (config.tokenRangeMode == 1) // 1 = Fixed MaxTokens mode
+        else if (tokenRangeMode == 1) // 1 = Fixed MaxTokens mode
         {
-            plan.tokens = maxTokens;
+            plan.tokens = high;
         }
         else // 2 = Dynamic range mode (default)
         {
-            plan.tokens = SocialRandomUInt(minTokens, maxTokens);
+            plan.tokens = SocialRandomUInt(low, high);
         }
 
-        plan.tier = ClassifyLengthTier(plan.tokens, minTokens, maxTokens);
+        plan.tier = ClassifyLengthTier(plan.tokens, low, high);
 
         if (config.adaptiveLengthGuidanceEnabled)
         {
@@ -1748,6 +1752,12 @@ namespace AzerothVoices
         }
 
         return plan;
+    }
+
+    DynamicLengthPlan ResolveDynamicLengthPlan(Config const& config, uint32_t tokenRollOverride)
+    {
+        return ResolveDynamicLengthPlanForRange(config, config.tokenRangeMode,
+            config.minTokens, config.maxTokens, tokenRollOverride);
     }
 }
 

@@ -261,6 +261,11 @@ namespace AzerothVoices
         SentimentRecord sentiment;
         ChatScope scope = ChatScope::Say;
         std::string channelName;
+        // Patch S1 / Gate D: voice transcript provenance and per-request hearing radius.
+        // hearingRadiusYards == 0 keeps the existing configured scope radius.
+        bool voiceTranscript = false;
+        bool voiceProximity = false;
+        float hearingRadiusYards = 0.0f;
         std::string trigger;
         std::string incomingMessage;
         std::string systemPrompt;
@@ -327,6 +332,7 @@ namespace AzerothVoices
         BotPersonality personalityFixed;
         uint32_t maxTokensOverride = 0;
         uint32_t maxLinesOverride = 0;
+        uint32_t maxCharsOverride = 0;
         uint32_t sentimentDeltaLimit = 0;
         int32_t sentimentDelta = 0;
         bool personalityGenerationNeeded = false;

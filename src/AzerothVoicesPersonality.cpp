@@ -659,6 +659,52 @@ namespace AzerothVoices
         return CleanHeadBounded(full, config.personalityMaxPromptCharacters);
     }
 
+    std::string BuildPersonalityPromptBlock(Config const& config, BotPersonality const& personality,
+                                            ChatScope scope, std::string const& trigger,
+                                            std::string const& message, bool directConversation, bool ambient,
+                                            bool includeTraits, bool includeTone, bool includeBackstory)
+    {
+        if (!config.personalityEnabled || (!includeTraits && !includeTone && !includeBackstory))
+            return "";
+
+        std::ostringstream block;
+        bool hasVoice = false;
+        if (includeTraits && !personality.traits.empty())
+        {
+            block << "Traits: " << JoinPersonalityTraits(personality.traits) << ".";
+            hasVoice = true;
+        }
+        if (includeTone && !personality.tone.empty())
+        {
+            if (hasVoice)
+                block << " ";
+            block << "Tone: " << personality.tone << ".";
+            hasVoice = true;
+        }
+        if (hasVoice)
+            block << " Personality and tone shape how you speak, not subjects to repeat in dialogue.";
+
+        if (includeBackstory &&
+            ShouldIncludeBackstory(config, personality, scope, trigger, message, directConversation, ambient))
+        {
+            std::string const backstory = BuildBackstoryPromptBlock(config, personality);
+            if (!backstory.empty())
+            {
+                if (hasVoice)
+                    block << "\n";
+                block << backstory;
+            }
+        }
+
+        std::string const full = block.str();
+        if (full.empty())
+            return "";
+        if (config.personalityMaxPromptCharacters == 0 || full.size() <= config.personalityMaxPromptCharacters)
+            return full;
+
+        return CleanHeadBounded(full, config.personalityMaxPromptCharacters);
+    }
+
     std::string BuildPersonalityPromptBlock(Config const& config, BotPersonality const& personality)
     {
         std::string voice = BuildVoicePromptBlock(config, personality);

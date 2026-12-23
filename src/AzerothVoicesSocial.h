@@ -400,6 +400,11 @@ namespace AzerothVoices
 
     // Resolves token budget, proportional tier, internal prompt guidance, and line limit.
     // If tokenRollOverride is > 0, it uses that token count directly (deterministic for unit tests).
+    DynamicLengthPlan ResolveDynamicLengthPlanForRange(Config const& config,
+                                                       uint32_t tokenRangeMode,
+                                                       uint32_t minTokens,
+                                                       uint32_t maxTokens,
+                                                       uint32_t tokenRollOverride = 0);
     DynamicLengthPlan ResolveDynamicLengthPlan(Config const& config, uint32_t tokenRollOverride = 0);
 }
 

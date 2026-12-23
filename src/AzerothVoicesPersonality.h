@@ -39,6 +39,10 @@ namespace AzerothVoices
     std::string BuildPersonalityPromptBlock(Config const& config, BotPersonality const& personality,
                                             ChatScope scope, std::string const& trigger,
                                             std::string const& message, bool directConversation, bool ambient);
+    std::string BuildPersonalityPromptBlock(Config const& config, BotPersonality const& personality,
+                                            ChatScope scope, std::string const& trigger,
+                                            std::string const& message, bool directConversation, bool ambient,
+                                            bool includeTraits, bool includeTone, bool includeBackstory);
     std::string BuildPersonalityPromptBlock(Config const& config, BotPersonality const& personality);
     std::string JoinPersonalityTraits(std::vector<std::string> const& traits);
     std::string SerializePersonalityTraits(std::vector<std::string> const& traits);

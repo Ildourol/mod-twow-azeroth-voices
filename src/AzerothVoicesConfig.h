@@ -682,6 +682,37 @@ namespace AzerothVoices
         uint32_t emotesInteractiveNpcMirrorCooldown = 15;
         bool emotesInteractivePvPSpectator = false;
 
+        // 26. Voice Proximity Prompts & Concurrent Replies
+        bool voiceProximityEnabled = true;
+        uint32_t voiceProximityMinTokens = 20;
+        uint32_t voiceProximityMaxTokens = 60;
+        uint32_t voiceProximityMaxChars = 0;
+        std::string voiceProximityPrePrompt = "You are <bot name>, a level <bot level> <bot race> <bot class> in <bot subzone>, <bot zone>. <bot personality block>";
+        std::string voiceProximityRpgPrompt = "You are <bot name>, an NPC in <bot subzone>, <bot zone>. Reply briefly in character.";
+        std::string voiceProximityPrompt;
+        std::string voiceProximityPostPrompt;
+        bool voiceProximityIncludeGlobalPrompt = false;
+        bool voiceProximityIncludeChannelRules = false;
+        bool voiceProximityIncludeLengthGuidance = false;
+        bool voiceProximityIncludeTargetNote = false;
+        bool voiceProximityIncludeDisposition = true;
+        bool voiceProximityIncludeTone = false;
+        bool voiceProximityIncludeTraits = false;
+        bool voiceProximityIncludeBackstory = false;
+        bool voiceProximityIncludeMemory = false;
+        bool voiceProximityIncludeSentiment = false;
+        bool voiceProximityIncludeSentimentDelta = false;
+        bool voiceProximityIncludeHistory = false;
+        bool voiceProximityIncludeSurroundingChat = false;
+        bool voiceProximityIncludeEnvironment = false;
+        bool voiceProximityIncludeTalentSpec = false;
+        bool voiceProximityIncludeLore = false;
+        bool voiceProximityIncludeRag = false;
+        bool voiceProximityIncludeEffectsOffer = false;
+        bool voiceProximityIncludeLanguageInstruction = false;
+        bool voiceAllowMultiVoice = true;
+        uint32_t voiceMaxConcurrentReplies = 3;
+
         static Config Load();
         std::string ResolveApiKey() const;
     };

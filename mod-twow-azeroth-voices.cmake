@@ -38,6 +38,17 @@ if(TORTOISE_MODULE_CMAKE_PHASE STREQUAL "POST_TARGETS")
     endif()
     target_include_directories(${AV_TARGET} PRIVATE
       "${CMAKE_SOURCE_DIR}/src/game/MapNodes")
+    # Gate D Patch S1: optional in-process audio bus include path. Only added when
+    # the shared TwowVoice headers are present; standalone AV builds stay intact.
+    foreach(_av_shared_candidate
+      "${CMAKE_CURRENT_LIST_DIR}/../shared/include"
+      "${CMAKE_CURRENT_LIST_DIR}/../../../modules/shared/include"
+      "${CMAKE_CURRENT_LIST_DIR}/../../../../modules/shared/include")
+      if(EXISTS "${_av_shared_candidate}/TwowVoice/ServerAudioBus.hpp")
+        target_include_directories(${AV_TARGET} PRIVATE "${_av_shared_candidate}")
+        break()
+      endif()
+    endforeach()
   endif()
 
   install(DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/data/"

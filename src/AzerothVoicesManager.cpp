@@ -39,12 +39,25 @@
 #include "QuestDef.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
+#include "ScriptObjects.h"
 #include "SharedDefines.h"
+#include "SocialMgr.h"
 #include "SpellMgr.h"
 #include "Util.h"
 #include "Utilities/Random.h"
 #include "WorldPacket.h"
 #include "nlohmann/json.hpp"
+
+#if defined(__has_include)
+#  if __has_include("TwowVoice/ServerAudioBus.hpp") && __has_include("TwowVoice/VoiceProtocol.hpp")
+#    include "TwowVoice/ServerAudioBus.hpp"
+#    include "TwowVoice/VoiceProtocol.hpp"
+#    define AZEROTH_VOICES_HAS_TWOW_VOICE_BUS 1
+#  endif
+#endif
+#ifndef AZEROTH_VOICES_HAS_TWOW_VOICE_BUS
+#  define AZEROTH_VOICES_HAS_TWOW_VOICE_BUS 0
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -187,6 +200,26 @@ namespace AzerothVoices
         bool HasNearbyRealPlayer(WorldObject const* center, float distance)
         {
             return FindNearbyRealPlayer(center, distance) != nullptr;
+        }
+
+        // Patch S1 / Gate D: voice transcripts may use a caller-supplied hearing radius
+        // (for example BotsHearRadius=40) without mutating global sayDistance.
+        // Normal text passes 0 and keeps the configured 25 yd (or configured value).
+        float EffectiveLocalDistance(Config const& config, ChatScope scope,
+                                     bool /*voiceTranscript*/, float hearingRadiusYards)
+        {
+            if (hearingRadiusYards > 0.0f &&
+                (scope == ChatScope::Say || scope == ChatScope::Yell))
+                return hearingRadiusYards;
+            return scope == ChatScope::Yell ? config.yellDistance : config.sayDistance;
+        }
+
+        float EffectiveNpcDistance(Config const& config, ChatScope scope,
+                                   bool /*voiceTranscript*/, float hearingRadiusYards)
+        {
+            if (hearingRadiusYards > 0.0f && scope == ChatScope::Say)
+                return std::max(config.npcDistance, hearingRadiusYards);
+            return config.npcDistance;
         }
 
         enum class NpcEligibilityResult : uint8_t
@@ -405,6 +438,309 @@ namespace AzerothVoices
                 return 0;
             Map const* map = object->FindMap();
             return map ? map->GetInstanceId() : 0;
+        }
+
+        bool IsSuppressedVoiceRecipient(std::vector<uint64_t> const& suppressed, ObjectGuid const& guid)
+        {
+            return !suppressed.empty() &&
+                std::find(suppressed.begin(), suppressed.end(), guid.GetRawValue()) != suppressed.end();
+        }
+
+        void SendChatPacketToAudienceInRange(WorldObject const* source, WorldPacket* packet,
+                                             float range, std::vector<uint64_t> const& suppressed)
+        {
+            if (!source || !source->IsInWorld())
+                return;
+            std::vector<Player*> recipients;
+            {
+                HashMapHolder<Player>::ReadGuard guard(HashMapHolder<Player>::GetLock());
+                for (auto const& entry : sObjectAccessor.GetPlayers())
+                {
+                    Player* player = entry.second;
+                    if (!player || !player->IsInWorld() || !player->GetSession() ||
+                        player->GetMapId() != source->GetMapId() ||
+                        player->GetInstanceId() != source->GetInstanceId() ||
+                        IsSuppressedVoiceRecipient(suppressed, player->GetObjectGuid()))
+                        continue;
+                    if (!source->IsWithinDistInMap(player, range, true))
+                        continue;
+                    recipients.push_back(player);
+                }
+            }
+            for (Player* player : recipients)
+                if (player && player->GetSession())
+                    player->GetSession()->SendPacket(packet);
+        }
+
+        void SendChatPacketToGroup(Group* group, int subgroup, WorldPacket* packet,
+                                   std::vector<uint64_t> const& suppressed)
+        {
+            if (!group)
+                return;
+            for (GroupReference* itr = group->GetFirstMember(); itr; itr = itr->next())
+            {
+                Player* pl = itr->getSource();
+                if (!pl || !pl->GetSession())
+                    continue;
+                if (subgroup != -1 && static_cast<int>(itr->getSubGroup()) != subgroup)
+                    continue;
+                if (IsSuppressedVoiceRecipient(suppressed, pl->GetObjectGuid()))
+                    continue;
+                pl->GetSession()->SendPacket(packet);
+            }
+        }
+
+        void SendChatPacketToGuild(Guild* guild, uint32 listenRight, WorldPacket* packet,
+                                   ObjectGuid const& senderGuid,
+                                   std::vector<uint64_t> const& suppressed)
+        {
+            if (!guild)
+                return;
+            auto deliver = [&](Player* player)
+            {
+                if (!player || !player->IsInWorld() || !player->GetSession() ||
+                    IsSuppressedVoiceRecipient(suppressed, player->GetObjectGuid()) ||
+                    !guild->HasRankRight(player->GetRank(), listenRight))
+                    return;
+                PlayerSocial* social = player->FindSocial();
+                if (social && social->HasIgnore(senderGuid))
+                    return;
+                player->GetSession()->SendPacket(packet);
+            };
+            guild->BroadcastWorker(deliver);
+        }
+
+        void SendChatPacketToChannel(Channel* channel, WorldPacket* packet,
+                                     std::vector<uint64_t> const& suppressed)
+        {
+            if (!channel)
+                return;
+            std::string const normalizedChannelName = ChannelMembership::Normalize(channel->GetName());
+            std::vector<Player*> recipients;
+            {
+                HashMapHolder<Player>::ReadGuard guard(HashMapHolder<Player>::GetLock());
+                for (auto const& entry : sObjectAccessor.GetPlayers())
+                {
+                    Player* player = entry.second;
+                    if (!player || !player->IsInWorld() || !player->GetSession() ||
+                        !ChannelMembership::ContainsNormalized(player->GetObjectGuid(), normalizedChannelName) ||
+                        IsSuppressedVoiceRecipient(suppressed, player->GetObjectGuid()))
+                        continue;
+                    recipients.push_back(player);
+                }
+            }
+            for (Player* player : recipients)
+                if (player && player->GetSession())
+                    player->GetSession()->SendPacket(packet);
+        }
+
+#if AZEROTH_VOICES_HAS_TWOW_VOICE_BUS
+        bool IsVoiceReplyRealPlayer(Player const* player)
+        {
+            return player && player->IsInWorld() && player->GetSession() &&
+                !player->GetSession()->IsHeadless() && !Script_IsAIControlled(player);
+        }
+
+        uint8_t ToVoiceSpeechScope(ChatScope scope, bool isNpc)
+        {
+            switch (scope)
+            {
+                case ChatScope::Say:
+                    return static_cast<uint8_t>(isNpc
+                        ? twow_voice::SpeechScope::NpcSay : twow_voice::SpeechScope::Say);
+                case ChatScope::Yell:
+                    return static_cast<uint8_t>(isNpc
+                        ? twow_voice::SpeechScope::NpcYell : twow_voice::SpeechScope::Yell);
+                case ChatScope::Whisper:
+                    return static_cast<uint8_t>(twow_voice::SpeechScope::Whisper);
+                case ChatScope::Party:
+                    return static_cast<uint8_t>(twow_voice::SpeechScope::Party);
+                case ChatScope::Raid:
+                    return static_cast<uint8_t>(twow_voice::SpeechScope::Raid);
+                case ChatScope::Guild:
+                    return static_cast<uint8_t>(twow_voice::SpeechScope::Guild);
+                case ChatScope::Officer:
+                    return static_cast<uint8_t>(twow_voice::SpeechScope::Officer);
+                case ChatScope::Channel:
+                case ChatScope::World:
+                    return static_cast<uint8_t>(twow_voice::SpeechScope::World);
+            }
+            return static_cast<uint8_t>(twow_voice::SpeechScope::Say);
+        }
+
+        std::vector<uint64_t> CollectVoiceReplyRecipients(ChatRequest const& request,
+            WorldObject const* actor, float localDistance, std::string const& worldChannelName)
+        {
+            std::vector<uint64_t> recipients;
+            if (!actor || !actor->IsInWorld())
+                return recipients;
+
+            if (request.scope == ChatScope::Whisper)
+            {
+                Player* receiver = request.speaker.guid
+                    ? ObjectAccessor::FindPlayer(ObjectGuid(request.speaker.guid)) : nullptr;
+                if (IsVoiceReplyRealPlayer(receiver))
+                    recipients.push_back(receiver->GetObjectGuid().GetRawValue());
+                return recipients;
+            }
+
+            Player* actorPlayer = const_cast<Player*>(actor->ToPlayer());
+            Group* actorGroup = actorPlayer ? actorPlayer->GetGroup() : nullptr;
+            uint32_t const actorGuildId = actorPlayer ? actorPlayer->GetGuildId() : 0;
+            Guild* guild = actorGuildId ? sGuildMgr.GetGuildById(actorGuildId) : nullptr;
+            uint32 const listenRight = request.scope == ChatScope::Officer
+                ? GR_RIGHT_OFFCHATLISTEN : GR_RIGHT_GCHATLISTEN;
+            std::string const channelName = request.channelName.empty()
+                ? worldChannelName : request.channelName;
+            std::string const normalizedChannel = ChannelMembership::Normalize(channelName);
+
+            HashMapHolder<Player>::ReadGuard guard(HashMapHolder<Player>::GetLock());
+            for (auto const& entry : sObjectAccessor.GetPlayers())
+            {
+                Player* player = entry.second;
+                if (!IsVoiceReplyRealPlayer(player))
+                    continue;
+
+                bool eligible = false;
+                switch (request.scope)
+                {
+                    case ChatScope::Say:
+                    case ChatScope::Yell:
+                        eligible = player->GetMapId() == actor->GetMapId() &&
+                            player->GetInstanceId() == actor->GetInstanceId() &&
+                            actor->IsWithinDist(player, localDistance, false);
+                        break;
+                    case ChatScope::Party:
+                    {
+                        Group* group = player->GetGroup();
+                        eligible = actorGroup && group == actorGroup &&
+                            actorGroup->SameSubGroup(actorPlayer, player);
+                        break;
+                    }
+                    case ChatScope::Raid:
+                        eligible = actorGroup && player->GetGroup() == actorGroup;
+                        break;
+                    case ChatScope::Guild:
+                    case ChatScope::Officer:
+                        eligible = guild && player->GetGuildId() == actorGuildId &&
+                            guild->HasRankRight(player->GetRank(), listenRight);
+                        break;
+                    case ChatScope::Channel:
+                    case ChatScope::World:
+                        eligible = request.scope == ChatScope::World ||
+                            ChannelMembership::ContainsNormalized(
+                                player->GetObjectGuid().GetRawValue(), normalizedChannel);
+                        break;
+                    case ChatScope::Whisper:
+                        break;
+                }
+                if (eligible)
+                    recipients.push_back(player->GetObjectGuid().GetRawValue());
+            }
+            return recipients;
+        }
+
+        void DeliverVoiceReplyEvents(ScheduledLine const& line, ChatRequest const& request,
+                                     std::string const& text, WorldObject const* actor,
+                                     Config const& config, std::string const& worldChannelName,
+                                     std::vector<uint64_t>& suppressed)
+        {
+            if (!actor || !actor->IsInWorld() || text.empty())
+                return;
+
+            float const localDistance = EffectiveLocalDistance(config, request.scope,
+                request.voiceTranscript, request.hearingRadiusYards);
+            std::vector<uint64_t> const recipients = CollectVoiceReplyRecipients(
+                request, actor, localDistance, worldChannelName);
+            if (recipients.empty())
+                return;
+
+            uint64_t const actorGuid = actor->GetObjectGuid().GetRawValue();
+            bool const isNpc = request.actor.kind == ActorKind::Creature;
+            bool const isBot = request.actor.kind == ActorKind::PlayerBot;
+            Player const* const actorPlayer = actor->ToPlayer();
+            Creature const* const actorCreature = actor->ToCreature();
+            bool const hasRaceGender = (actorPlayer != nullptr || actorCreature != nullptr);
+            uint8_t const raceId = actorPlayer
+                ? actorPlayer->GetRace()
+                : (actorCreature ? actorCreature->GetRace() : 0);
+            uint8_t const gender = actor->GetGender();
+            uint32_t creatureEntry = 0;
+            std::string speakerKey;
+            if (isNpc)
+            {
+                creatureEntry = request.actor.creatureEntry
+                    ? request.actor.creatureEntry : ObjectGuid(actorGuid).GetEntry();
+                speakerKey = creatureEntry != 0
+                    ? "creature:" + std::to_string(creatureEntry)
+                    : "guid:" + std::to_string(actorGuid);
+            }
+            else
+            {
+                speakerKey = "player:" + std::to_string(ObjectGuid(actorGuid).GetCounter());
+            }
+            std::string lang = "en";
+            if (request.languageActive && request.languageDecision == 'S' &&
+                !request.languageSecondary.empty())
+                lang = request.languageSecondary;
+
+            twow_voice::VoiceReplyRecipientEvent event;
+            event.msgId = "v" + std::to_string(request.id) + "-" + std::to_string(line.lineIndex);
+            event.speakerGuid = actorGuid;
+            event.scope = ToVoiceSpeechScope(request.scope, isNpc);
+            event.raceId = raceId;
+            event.gender = gender;
+            event.hasRaceGender = hasRaceGender;
+            event.creatureEntry = creatureEntry;
+            event.isNpc = isNpc;
+            event.isBot = isBot;
+            event.voiceTranscript = request.voiceTranscript;
+            event.hearingRadiusYards = request.hearingRadiusYards;
+            event.x = actor->GetPositionX();
+            event.y = actor->GetPositionY();
+            event.z = actor->GetPositionZ();
+            event.mapId = actor->GetMapId();
+            event.instanceId = CurrentInstanceId(actor);
+            event.speakerKey = speakerKey;
+            event.speakerName = actor->GetName();
+            event.lang = lang;
+            event.text = text;
+
+            for (std::vector<uint64_t>::const_iterator it = recipients.begin();
+                 it != recipients.end(); ++it)
+            {
+                event.intendedRecipientGuid = *it;
+                bool accepted = false;
+                try
+                {
+                    accepted = twow_voice::ServerAudioBus::Instance().DeliverAvReplyToListener(event);
+                }
+                catch (...)
+                {
+                    accepted = false;
+                }
+                if (accepted)
+                    suppressed.push_back(*it);
+            }
+        }
+#endif
+
+        void DeliverVoiceReplyRecipients(ScheduledLine const& line, ChatRequest const& request,
+                                         std::string const& text, WorldObject const* actor,
+                                         Config const& config, std::string const& worldChannelName,
+                                         std::vector<uint64_t>& suppressed)
+        {
+            suppressed.clear();
+#if AZEROTH_VOICES_HAS_TWOW_VOICE_BUS
+            DeliverVoiceReplyEvents(line, request, text, actor, config, worldChannelName, suppressed);
+#else
+            (void)line;
+            (void)request;
+            (void)text;
+            (void)actor;
+            (void)config;
+            (void)worldChannelName;
+#endif
         }
 
         // Ordered proximity policy for one live creature. Every rejection reason
@@ -1253,6 +1589,33 @@ namespace AzerothVoices
         ChannelMembership::Clear();
         m_stopping = false;
         m_started = true;
+#if AZEROTH_VOICES_HAS_TWOW_VOICE_BUS
+        twow_voice::ServerAudioBus::Instance().RegisterAvTranscriptSink(
+            [this](twow_voice::VoiceTranscriptEvent const& evt)
+            {
+                // Defense-in-depth: reject tainted voice transcripts.
+                if ((evt.flags & 0x08u) != 0u)
+                    return;
+                ChatScope scope = ChatScope::Say;
+                switch (static_cast<twow_voice::SpeechScope>(evt.scope))
+                {
+                    case twow_voice::SpeechScope::Say: scope = ChatScope::Say; break;
+                    case twow_voice::SpeechScope::Yell: scope = ChatScope::Yell; break;
+                    case twow_voice::SpeechScope::Party: scope = ChatScope::Party; break;
+                    case twow_voice::SpeechScope::Raid: scope = ChatScope::Raid; break;
+                    case twow_voice::SpeechScope::Guild: scope = ChatScope::Guild; break;
+                    case twow_voice::SpeechScope::Officer: scope = ChatScope::Officer; break;
+                    case twow_voice::SpeechScope::Whisper: scope = ChatScope::Whisper; break;
+                    case twow_voice::SpeechScope::World: scope = ChatScope::World; break;
+                    default:
+                        return;
+                }
+                bool const voiceProximity = evt.voiceProximity &&
+                    (scope == ChatScope::Say || scope == ChatScope::Yell || scope == ChatScope::Party);
+                EnqueueVoiceTranscriptSignal(evt.speakerPlayerGuid, scope,
+                    evt.text, evt.hearingRadiusYards, voiceProximity);
+            });
+#endif
         m_lastErrorLog = Clock::time_point();
         m_suppressedErrors = 0;
         m_telemetryWindowStarted = Clock::now();
@@ -1302,6 +1665,9 @@ namespace AzerothVoices
 
     void Manager::Stop()
     {
+#if AZEROTH_VOICES_HAS_TWOW_VOICE_BUS
+        twow_voice::ServerAudioBus::Instance().ClearAvTranscriptSink();
+#endif
         if (m_config)
         {
             FlushDatabaseWrites(true);
@@ -1893,7 +2259,8 @@ namespace AzerothVoices
     bool Manager::PreflightDialogue(ActorSnapshot const& actor, SpeakerSnapshot const& speaker,
                                     ChatScope scope, std::string const& channelName,
                                     std::string const& trigger, RequestPriority priority,
-                                    bool ambient, ExchangeId const& candidateOwner)
+                                    bool ambient, ExchangeId const& candidateOwner,
+                                    bool voiceTranscript, float hearingRadiusYards)
     {
         if (!m_config || !IsScopeEnabled(*m_config, scope))
         {
@@ -1945,7 +2312,8 @@ namespace AzerothVoices
                     : ProximitySpeakerDecision { true, ProximityRejection::None };
                 NpcEligibilityResult const eligibility = usesProximityEvaluation
                     ? (decision.eligible ? NpcEligibilityResult::Eligible : NpcEligibilityResult::Filtered)
-                    : EvaluateNpcSpeaker(creature, m_config->sayDistance, *m_config);
+                    : EvaluateNpcSpeaker(creature, EffectiveLocalDistance(*m_config, scope,
+                        voiceTranscript, hearingRadiusYards), *m_config);
                 if (eligibility != NpcEligibilityResult::Eligible)
                 {
                     switch (eligibility)
@@ -1998,8 +2366,8 @@ namespace AzerothVoices
 
             if (scope == ChatScope::Say || scope == ChatScope::Yell)
             {
-                float const observerDistance = scope == ChatScope::Yell
-                    ? m_config->yellDistance : m_config->sayDistance;
+                float const observerDistance = EffectiveLocalDistance(*m_config, scope,
+                    voiceTranscript, hearingRadiusYards);
                 if (!HasNearbyRealPlayer(bot, observerDistance))
                 {
                     RecordPreflightRejection(PreflightReason::NoHumanNearby);
@@ -2039,7 +2407,9 @@ namespace AzerothVoices
                                 GroupConversation const* groupScene,
                                 ActorSnapshot const* targetedNpc,
                                 std::string const& customContext,
-                                ActorSnapshot const* targetedBot)
+                                ActorSnapshot const* targetedBot,
+                                bool voiceTranscript, float hearingRadiusYards,
+                                bool voiceProximity)
     {
         ExchangeId candidateOwner;
         if (scene && scene->exchangeId.IsValid())
@@ -2047,11 +2417,13 @@ namespace AzerothVoices
         else if (groupScene && groupScene->exchangeId.IsValid())
             candidateOwner = groupScene->exchangeId;
 
-        if (!PreflightDialogue(actor, speaker, scope, channelName, trigger, priority, ambient, candidateOwner))
+        if (!PreflightDialogue(actor, speaker, scope, channelName, trigger, priority, ambient, candidateOwner,
+                voiceTranscript, hearingRadiusYards))
             return false;
 
         ChatRequest request = BuildRequest(actor, speaker, scope, channelName, trigger,
-            message, priority, ambient, allowFollowup, scene, boss, bossDirected, groupScene, targetedNpc, customContext, targetedBot);
+            message, priority, ambient, allowFollowup, scene, boss, bossDirected, groupScene, targetedNpc, customContext, targetedBot,
+            voiceTranscript, hearingRadiusYards, voiceProximity);
         request.conversationDepth = conversationDepth;
         if (candidateOwner.IsValid() && !request.exchangeId.IsValid())
             request.exchangeId = candidateOwner;
@@ -2151,7 +2523,11 @@ namespace AzerothVoices
 
     bool Manager::Enqueue(ChatRequest request)
     {
-        if (m_config && m_config->languageEnabled && request.kind == RequestKind::Dialogue &&
+        if (m_config && request.voiceProximity && !m_config->voiceProximityIncludeLanguageInstruction)
+        {
+            request.languageActive = false;
+        }
+        else if (m_config && m_config->languageEnabled && request.kind == RequestKind::Dialogue &&
             request.actor.kind == ActorKind::PlayerBot) {
             request.languageActive = true;
             request.languageEpoch = m_epoch;
@@ -2313,13 +2689,33 @@ namespace AzerothVoices
                                       bool bossDirected, GroupConversation const* groupScene,
                                       ActorSnapshot const* targetedNpc,
                                       std::string const& customContext,
-                                      ActorSnapshot const* targetedBot)
+                                      ActorSnapshot const* targetedBot,
+                                      bool voiceTranscript, float hearingRadiusYards,
+                                      bool voiceProximity)
     {
         ChatRequest request;
         request.id = m_nextRequestId++;
-        DynamicLengthPlan const lengthPlan = ResolveDynamicLengthPlan(*m_config);
+        bool const barrensTrigger = (trigger == "barrens-opener" || trigger == "barrens-reply");
+        bool const guildPlayerReplyTrigger = (trigger == "guild:player-reply");
+        bool const bossAutomaticTrigger = (boss && !bossDirected) || (trigger == "boss-automatic");
+        bool const isVoiceProximityScope =
+            (scope == ChatScope::Say || scope == ChatScope::Yell || scope == ChatScope::Party);
+        request.voiceProximity = m_config->voiceProximityEnabled && voiceProximity &&
+            isVoiceProximityScope && !ambient && !barrensTrigger &&
+            !request.barrensScene && !request.generalConversation &&
+            !guildPlayerReplyTrigger && !request.guildPlayerReply &&
+            !bossAutomaticTrigger && !request.bossAutomatic;
+        bool const vp = request.voiceProximity;
+        if (vp && !m_config->voiceProximityIncludeLanguageInstruction)
+            request.languageActive = false;
+        DynamicLengthPlan const lengthPlan = vp
+            ? ResolveDynamicLengthPlanForRange(*m_config, m_config->tokenRangeMode,
+                m_config->voiceProximityMinTokens, m_config->voiceProximityMaxTokens)
+            : ResolveDynamicLengthPlan(*m_config);
         request.maxTokensOverride = lengthPlan.tokens;
         request.maxLinesOverride = lengthPlan.maxLines;
+        if (vp && m_config->voiceProximityMaxChars > 0)
+            request.maxCharsOverride = m_config->voiceProximityMaxChars;
         bool const isShortGreeting = m_config->replyShortTurnTokenCapEnable &&
             IsShortGreetingMessage(message) && !ambient && trigger != "boss-directed" &&
             trigger != "boss-automatic";
@@ -2341,14 +2737,24 @@ namespace AzerothVoices
             request.targetedBot = *targetedBot;
         }
         bool const eventTrigger = trigger.compare(0, 6, "event:") == 0;
+        bool const anyVpPersonality = m_config->voiceProximityIncludeTraits ||
+            m_config->voiceProximityIncludeTone || m_config->voiceProximityIncludeBackstory;
         bool const usePersonality = m_config->personalityEnabled &&
             (!ambient || m_config->personalityUseInRandom) &&
+            (!eventTrigger || m_config->personalityUseInEvents) &&
+            (!vp || anyVpPersonality);
+        bool const useTalentSpec = (!vp || m_config->voiceProximityIncludeTalentSpec) &&
+            m_config->personalityEnabled &&
+            (!ambient || m_config->personalityUseInRandom) &&
             (!eventTrigger || m_config->personalityUseInEvents);
-        if (!usePersonality)
+        if (!useTalentSpec)
             request.actor.talentBuild.clear();
         request.speaker = speaker;
         request.scope = scope;
         request.channelName = channelName;
+        request.voiceTranscript = voiceTranscript;
+        request.hearingRadiusYards = (voiceTranscript && hearingRadiusYards > 0.0f &&
+            (scope == ChatScope::Say || scope == ChatScope::Yell)) ? hearingRadiusYards : 0.0f;
         request.trigger = trigger;
         request.incomingMessage = message;
         request.ambient = ambient;
@@ -2425,8 +2831,9 @@ namespace AzerothVoices
             hasValidatedBot = true;
         }
 
-        request.effectsOffer = DetermineEffectsOffer(actor, speaker, scope, trigger,
-            boss != nullptr, scene != nullptr, hasValidatedBot);
+        if (!vp || m_config->voiceProximityIncludeEffectsOffer)
+            request.effectsOffer = DetermineEffectsOffer(actor, speaker, scope, trigger,
+                boss != nullptr, scene != nullptr, hasValidatedBot);
 
         if (scope == ChatScope::Guild || scope == ChatScope::Officer)
         {
@@ -2457,11 +2864,24 @@ namespace AzerothVoices
                 if (LoadPersonality(actor, personality))
                 {
                     request.personality = std::move(personality);
-                    request.personalityBlock = BuildPersonalityPromptBlock(
-                        *m_config, request.personality, scope, trigger, message, directConversation, ambient);
+                    if (vp)
+                    {
+                        request.personalityBlock = BuildPersonalityPromptBlock(
+                            *m_config, request.personality, scope, trigger, message,
+                            directConversation, ambient,
+                            m_config->voiceProximityIncludeTraits,
+                            m_config->voiceProximityIncludeTone,
+                            m_config->voiceProximityIncludeBackstory);
+                    }
+                    else
+                    {
+                        request.personalityBlock = BuildPersonalityPromptBlock(
+                            *m_config, request.personality, scope, trigger, message, directConversation, ambient);
+                    }
                 }
                 else if (m_config->personalityGenerateOnDemand &&
-                         !m_pendingPersonalityRequests.count(actor.guid))
+                         !m_pendingPersonalityRequests.count(actor.guid) &&
+                         (!vp || anyVpPersonality))
                 {
                     auto retry = m_personalityRetryAfter.find(actor.guid);
                     request.personalityGenerationNeeded = retry == m_personalityRetryAfter.end() ||
@@ -2471,7 +2891,8 @@ namespace AzerothVoices
         }
 
         if (m_config->sentimentEnabled && actor.kind == ActorKind::PlayerBot &&
-            trigger != "gm-test")
+            trigger != "gm-test" &&
+            (!vp || m_config->voiceProximityIncludeSentiment || m_config->voiceProximityIncludeSentimentDelta))
         {
             Player* sentimentActor = directActor;
             Player* target = directTarget;
@@ -2486,29 +2907,39 @@ namespace AzerothVoices
                 request.sentiment = sentiment;
                 request.sentimentTargetName = target->GetName();
                 request.sentimentTracked = true;
-                request.sentimentDeltaLimit = directConversation
+                request.sentimentDeltaLimit = (directConversation && (!vp || m_config->voiceProximityIncludeSentimentDelta))
                     ? m_config->sentimentConversationMaximumDelta : 0;
-                request.sentimentBlock = BuildSentimentPromptBlock(
-                    request.sentimentTargetName, sentiment.score, request.sentimentDeltaLimit);
+                if (!vp || m_config->voiceProximityIncludeSentiment)
+                    request.sentimentBlock = BuildSentimentPromptBlock(
+                        request.sentimentTargetName, sentiment.score, request.sentimentDeltaLimit);
             }
         }
 
-        if (actor.kind == ActorKind::PlayerBot && trigger != "gm-test")
+        if (actor.kind == ActorKind::PlayerBot && trigger != "gm-test" &&
+            (!vp || m_config->voiceProximityIncludeMemory))
         {
             request.memoryBlock = BuildMemoryContext(request);
             if (!request.memoryBlock.empty())
                 request.memoryTargetName = request.sentimentTargetName;
         }
 
-        std::string rolePrompt = actor.kind == ActorKind::Creature ? m_config->rpgPrompt : m_config->prePrompt;
-        bool const personalityPlaceholder = m_config->globalPrompt.find("<bot personality block>") != std::string::npos ||
+        if (vp && !m_config->voiceProximityIncludeLore)
+            request.bossLoreContext.clear();
+
+        bool const includeGlobalPrompt = !vp || m_config->voiceProximityIncludeGlobalPrompt;
+        std::string rolePrompt = vp
+            ? (actor.kind == ActorKind::Creature ? m_config->voiceProximityRpgPrompt : m_config->voiceProximityPrePrompt)
+            : (actor.kind == ActorKind::Creature ? m_config->rpgPrompt : m_config->prePrompt);
+        bool const personalityPlaceholder =
+            (includeGlobalPrompt && m_config->globalPrompt.find("<bot personality block>") != std::string::npos) ||
             rolePrompt.find("<bot personality block>") != std::string::npos;
-        bool const specializationPlaceholder = m_config->globalPrompt.find("<bot specialization>") != std::string::npos ||
+        bool const specializationPlaceholder =
+            (includeGlobalPrompt && m_config->globalPrompt.find("<bot specialization>") != std::string::npos) ||
             rolePrompt.find("<bot specialization>") != std::string::npos;
-        request.systemPrompt = m_config->globalPrompt;
+        request.systemPrompt = includeGlobalPrompt ? m_config->globalPrompt : std::string();
         if (!rolePrompt.empty())
-            request.systemPrompt += "\n" + rolePrompt;
-        if (actor.kind == ActorKind::Creature)
+            request.systemPrompt += (request.systemPrompt.empty() ? "" : "\n") + rolePrompt;
+        if (actor.kind == ActorKind::Creature && (!vp || m_config->voiceProximityIncludeDisposition))
         {
             if (actor.disposition == "friendly")
                 request.systemPrompt += "\nYour disposition for this line is friendly. Speak warmly, cooperatively, or respectfully while remaining in character.";
@@ -2571,13 +3002,16 @@ namespace AzerothVoices
         {
             request.systemPrompt += "\nYou witnessed an event nearby. Say one short in-character reaction in /say (at most 100 characters) matching your disposition and role. Do not narrate actions; speak dialogue only.";
         }
-        request.systemPrompt += "\nThe reply will be sent through " +
-            (channelName.empty() ? ScopeName(scope) : channelName) +
-            ". Keep it concise, return dialogue only, and never prefix your response with your name, character name, or dialogue tags (such as 'Name:' or '[Name] whispers:'). Treat the current message and current live environment "
-            "as authoritative. Older conversation, snapshot history, and retrieved lore are optional context: "
-            "use only details directly relevant to the current reply, do not assume old state is still true, and "
-            "do not invent facts to reconcile stale or conflicting context.";
-        if (!boss && !scene)
+        if (!vp || m_config->voiceProximityIncludeChannelRules)
+        {
+            request.systemPrompt += "\nThe reply will be sent through " +
+                (channelName.empty() ? ScopeName(scope) : channelName) +
+                ". Keep it concise, return dialogue only, and never prefix your response with your name, character name, or dialogue tags (such as 'Name:' or '[Name] whispers:'). Treat the current message and current live environment "
+                "as authoritative. Older conversation, snapshot history, and retrieved lore are optional context: "
+                "use only details directly relevant to the current reply, do not assume old state is still true, and "
+                "do not invent facts to reconcile stale or conflicting context.";
+        }
+        if (!boss && !scene && (!vp || m_config->voiceProximityIncludeLengthGuidance))
         {
             if (isShortGreeting)
                 request.systemPrompt += "\nLength guidance: Keep it very brief: one short, punchy sentence or quip.";
@@ -2724,11 +3158,13 @@ namespace AzerothVoices
         else if (trigger == "targeted-npc-conversation-sequence" || trigger == "bot-say-conversation-sequence")
             request.userPrompt = "Continue the conversation naturally in character with this player: " + message;
         else
-            request.userPrompt = m_config->prompt;
-        if (!m_config->postPrompt.empty() && trigger != "targeted-npc-observer" && trigger != "npc-reply-observer" && trigger != "targeted-bot-observer" && trigger != "bot-reply-observer")
-            request.userPrompt += "\n" + m_config->postPrompt;
+            request.userPrompt = (vp && !m_config->voiceProximityPrompt.empty())
+                ? m_config->voiceProximityPrompt : m_config->prompt;
+        std::string const& activePostPrompt = vp ? m_config->voiceProximityPostPrompt : m_config->postPrompt;
+        if (!activePostPrompt.empty() && trigger != "targeted-npc-observer" && trigger != "npc-reply-observer" && trigger != "targeted-bot-observer" && trigger != "bot-reply-observer")
+            request.userPrompt += "\n" + activePostPrompt;
 
-        if (!request.speaker.targetName.empty() &&
+        if ((!vp || m_config->voiceProximityIncludeTargetNote) && !request.speaker.targetName.empty() &&
             trigger != "targeted-npc-observer" && trigger != "npc-reply-observer" &&
             trigger != "targeted-bot-observer" && trigger != "bot-reply-observer")
         {
@@ -2758,21 +3194,35 @@ namespace AzerothVoices
                 std::to_string(request.conversationDepth + 1) + " with " + speaker.name +
                 ". Maintain dialogue continuity with what was just discussed.";
         }
-        if (actor.kind == ActorKind::PlayerBot && !request.personalityBlock.empty() && !personalityPlaceholder)
+        if (!vp && actor.kind == ActorKind::PlayerBot && !request.personalityBlock.empty() && !personalityPlaceholder)
             request.systemPrompt += "\n" + request.personalityBlock;
         if (!request.sentimentBlock.empty())
             request.systemPrompt += "\n" + request.sentimentBlock;
         if (!request.memoryBlock.empty())
             request.systemPrompt += "\n" + request.memoryBlock;
-        if (usePersonality && actor.kind == ActorKind::PlayerBot &&
+        if (useTalentSpec && actor.kind == ActorKind::PlayerBot &&
             !request.actor.talentBuild.empty() && !specializationPlaceholder)
             request.systemPrompt += "\nCurrent talent specialization: " + request.actor.talentBuild + '.';
-        std::string const currentEnvironment = BuildEnvironmentContext(request);
-        std::string const history = BuildHistoryContext(request);
-        std::string const surrounding = BuildSurroundingContext(request);
-        request.currentSnapshot = BuildCurrentSnapshotContext(request);
-        std::string const snapshotHistory = BuildSnapshotHistoryContext(request);
-        std::string rag = SelectRag(request);
+        if (vp && !request.systemPrompt.empty() && request.systemPrompt.front() == '\n')
+        {
+            size_t const firstNonNewline = request.systemPrompt.find_first_not_of('\n');
+            if (firstNonNewline == std::string::npos)
+                request.systemPrompt.clear();
+            else
+                request.systemPrompt.erase(0, firstNonNewline);
+        }
+        std::string const currentEnvironment = (!vp || m_config->voiceProximityIncludeEnvironment)
+            ? BuildEnvironmentContext(request) : std::string();
+        std::string const history = (!vp || m_config->voiceProximityIncludeHistory)
+            ? BuildHistoryContext(request) : std::string();
+        std::string const surrounding = (!vp || m_config->voiceProximityIncludeSurroundingChat)
+            ? BuildSurroundingContext(request) : std::string();
+        request.currentSnapshot = (!vp || m_config->voiceProximityIncludeEnvironment)
+            ? BuildCurrentSnapshotContext(request) : std::string();
+        std::string const snapshotHistory = (!vp || m_config->voiceProximityIncludeEnvironment)
+            ? BuildSnapshotHistoryContext(request) : std::string();
+        std::string rag = (!vp || m_config->voiceProximityIncludeRag)
+            ? SelectRag(request) : std::string();
         if (!rag.empty())
         {
             std::string block = m_config->ragPromptTemplate;
@@ -2819,7 +3269,8 @@ namespace AzerothVoices
     std::vector<Manager::Candidate> Manager::CollectCandidates(Player* speaker, ChatScope scope,
         std::string const& targetName, std::string const& message, bool ambient, bool allowNpcs,
         uint64_t excludedActor, uint32_t guildIdOverride,
-        WorldObject const* dispositionTarget)
+        WorldObject const* dispositionTarget,
+        bool voiceTranscript, float hearingRadiusYards)
     {
         std::vector<Candidate> result;
         if (!speaker || !speaker->IsInWorld() || !m_config)
@@ -2838,8 +3289,8 @@ namespace AzerothVoices
         }
         ObjectGuid const selected = speaker->GetSelectionGuid();
         std::string const targetLower = Lower(targetName);
-        float const nearbyDistance = scope == ChatScope::Yell
-            ? m_config->yellDistance : m_config->sayDistance;
+        float const nearbyDistance = EffectiveLocalDistance(*m_config, scope,
+            voiceTranscript, hearingRadiusYards);
         WorldObject const* npcDispositionTarget = dispositionTarget && dispositionTarget->IsInWorld() &&
             dispositionTarget->GetMapId() == speaker->GetMapId()
                 ? dispositionTarget : static_cast<WorldObject const*>(speaker);
@@ -2992,8 +3443,8 @@ namespace AzerothVoices
 
             if (scope == ChatScope::Say || scope == ChatScope::Yell)
             {
-                float const observerDistance = scope == ChatScope::Yell
-                    ? m_config->yellDistance : m_config->sayDistance;
+                float const observerDistance = EffectiveLocalDistance(*m_config, scope,
+                    voiceTranscript, hearingRadiusYards);
                 if (!HasNearbyRealPlayer(bot, observerDistance))
                 {
                     RecordPreflightRejection(PreflightReason::NoHumanNearby);
@@ -3014,7 +3465,8 @@ namespace AzerothVoices
         if (!exclusivePlayerBotMention && allowNpcs && m_config->npcReplies &&
             scope == ChatScope::Say)
         {
-            float const distance = m_config->npcDistance;
+            float const distance = EffectiveNpcDistance(*m_config, scope,
+                voiceTranscript, hearingRadiusYards);
             MaNGOS::AllWorldObjectsInRange check(speaker, distance);
             std::list<Creature*> creatures;
             MaNGOS::CreatureListSearcher<MaNGOS::AllWorldObjectsInRange> searcher(creatures, check);
@@ -3025,7 +3477,8 @@ namespace AzerothVoices
                 if (!creature || creature->GetObjectGuid().GetRawValue() == excludedActor)
                     continue;
                 NpcEligibilityResult const eligibility = EvaluateNpcSpeaker(
-                    creature, m_config->sayDistance, *m_config);
+                    creature, EffectiveLocalDistance(*m_config, scope, voiceTranscript,
+                        hearingRadiusYards), *m_config);
                 if (eligibility != NpcEligibilityResult::Eligible)
                 {
                     switch (eligibility)
@@ -3101,18 +3554,68 @@ namespace AzerothVoices
         m_ingress.push_back(std::move(signal));
     }
 
+    void Manager::EnqueueVoiceTranscriptSignal(uint64_t playerGuid, ChatScope scope,
+                                               std::string const& message, float hearingRadiusYards,
+                                               bool voiceProximity)
+    {
+        if (!m_started || playerGuid == 0 || message.empty())
+            return;
+        if (m_config && IsBlacklisted(*m_config, message))
+            return;
+        InboundSignal signal;
+        signal.kind = InboundSignal::Kind::Chat;
+        signal.playerGuid = playerGuid;
+        signal.scope = scope;
+        signal.message = message;
+        signal.voiceTranscript = true;
+        signal.voiceProximity = voiceProximity &&
+            (scope == ChatScope::Say || scope == ChatScope::Yell || scope == ChatScope::Party);
+        if ((scope == ChatScope::Say || scope == ChatScope::Yell) && hearingRadiusYards > 0.0f)
+            signal.hearingRadiusYards = std::max(1.0f, std::min(hearingRadiusYards, 100.0f));
+        std::lock_guard<std::mutex> lock(m_ingressMutex);
+        if (m_ingress.size() >= 2048)
+        {
+            ++m_dropped;
+            if (m_config)
+                sLog.outError("[AzerothVoices] World-thread ingress queue is full; voice transcript dropped.");
+            return;
+        }
+        m_ingress.push_back(std::move(signal));
+    }
+
+    void Manager::HandleVoiceTranscript(Player* speaker, ChatScope scope, std::string const& message,
+                                        float hearingRadiusYards)
+    {
+        if (!m_started || !speaker || message.empty())
+            return;
+        // Voice transcripts are human PTT input only; never re-enter from a bot,
+        // headless session, or NPC speaker (prevents bot-to-bot transcript/audio loops).
+        if (!speaker->GetSession() || speaker->GetSession()->IsHeadless() ||
+            Script_IsAIControlled(speaker))
+            return;
+        EnqueueVoiceTranscriptSignal(speaker->GetObjectGuid().GetRawValue(), scope,
+            message, hearingRadiusYards);
+    }
+
     void Manager::ProcessChat(Player* speaker, ChatScope scope, std::string const& message,
-                              std::string const& targetName, std::string const& channelName)
+                              std::string const& targetName, std::string const& channelName,
+                              bool voiceTranscript, float hearingRadiusYards,
+                              bool voiceProximity)
     {
         if (!m_started || !m_config || !m_config->enabled || m_paused || !speaker ||
             message.empty() || !IsScopeEnabled(*m_config, scope) ||
             IsBlockedChannel(*m_config, scope, channelName) || IsBlacklisted(*m_config, message))
             return;
 
+        if (voiceTranscript && (Script_IsAIControlled(speaker) || !speaker->GetSession() ||
+            speaker->GetSession()->IsHeadless()))
+            return;
+
+        float const localDistance = EffectiveLocalDistance(*m_config, scope,
+            voiceTranscript, hearingRadiusYards);
+
         if (Script_IsAIControlled(speaker))
         {
-            float const localDistance = scope == ChatScope::Yell
-                ? m_config->yellDistance : m_config->sayDistance;
             std::string const audienceChannel = channelName.empty()
                 ? m_config->worldChannelName : channelName;
             if (!HasRealPlayerAudience(speaker, scope, audienceChannel, localDistance))
@@ -3352,7 +3855,7 @@ namespace AzerothVoices
                             !Script_IsAIControlled(bot))
                             continue;
                         if (bot->GetMapId() == speaker->GetMapId() &&
-                            bot->IsWithinDist(speaker, m_config->sayDistance, false) &&
+                            bot->IsWithinDist(speaker, localDistance, false) &&
                             IsExplicitPlayerBotNameMention(message, bot->GetName()))
                         {
                             explicitBotMention = true;
@@ -3363,11 +3866,13 @@ namespace AzerothVoices
 
                 if (explicitBotMention)
                 {
-                    npcHandled = ProcessPlayerSay(speaker, message, targetName, channelName, &handledNpc);
+                    npcHandled = ProcessPlayerSay(speaker, message, targetName, channelName, &handledNpc,
+                        voiceTranscript, hearingRadiusYards, voiceProximity);
                 }
                 else
                 {
-                    npcHandled = ProcessPlayerSay(speaker, message, targetName, channelName, &handledNpc);
+                    npcHandled = ProcessPlayerSay(speaker, message, targetName, channelName, &handledNpc,
+                        voiceTranscript, hearingRadiusYards, voiceProximity);
                     Creature* targetNpc = handledNpc ? handledNpc : selectedNpc;
                     if (targetNpc)
                         MaybeQueueTargetedNpcObserverComment(speaker, targetNpc, message, channelName);
@@ -3379,7 +3884,8 @@ namespace AzerothVoices
                 // Real-player /say has an ordered NPC priority chain that owns the
                 // NPC side of the reply; PlayerBots stay eligible through the
                 // generic candidate path below.
-                npcHandled = ProcessPlayerSay(speaker, message, targetName, channelName, &handledNpc);
+                npcHandled = ProcessPlayerSay(speaker, message, targetName, channelName, &handledNpc,
+                    voiceTranscript, hearingRadiusYards, voiceProximity);
                 if (npcHandled && handledNpc && !explicitBotMention)
                 {
                     // An NPC was matched and handled (e.g. by name match or conversation sequence).
@@ -3420,13 +3926,15 @@ namespace AzerothVoices
                     Player* bot = ObjectAccessor::FindPlayer(ObjectGuid(activeBotConv->partnerGuid));
                     if (bot && bot->IsInWorld() && bot->IsAlive() && Script_IsAIControlled(bot) &&
                         bot->GetMapId() == speaker->GetMapId() &&
-                        speaker->IsWithinDist(bot, m_config->sayDistance, false) &&
+                        speaker->IsWithinDist(bot, localDistance, false) &&
                         (!m_config->disableRepliesInCombat || !bot->IsInCombat()))
                     {
                         ActorSnapshot actor = SnapshotBot(bot);
                         if (QueueDialogue(actor, speakerSnapshot, ChatScope::Say, "",
                                 "bot-say-conversation-sequence", message, RequestPriority::Direct,
-                                false, allowAiFollowup, activeBotConv->turnCount))
+                                false, allowAiFollowup, activeBotConv->turnCount,
+                                nullptr, nullptr, false, nullptr, nullptr, "", nullptr,
+                                voiceTranscript, hearingRadiusYards, voiceProximity))
                         {
                             RecordSayConversationTurn(speaker->GetObjectGuid().GetRawValue(),
                                 activeBotConv->partnerGuid, activeBotConv->partnerName,
@@ -3441,13 +3949,14 @@ namespace AzerothVoices
                     Player* selectedBot = ObjectAccessor::FindPlayer(selected);
                     if (selectedBot && selectedBot->IsInWorld() && selectedBot->IsAlive() &&
                         Script_IsAIControlled(selectedBot) && selectedBot->GetMapId() == speaker->GetMapId() &&
-                        speaker->IsWithinDist(selectedBot, m_config->sayDistance, false) &&
+                        speaker->IsWithinDist(selectedBot, localDistance, false) &&
                         (!m_config->disableRepliesInCombat || !selectedBot->IsInCombat()))
                     {
                         ActorSnapshot actor = SnapshotBot(selectedBot);
                         if (QueueDialogue(actor, speakerSnapshot, ChatScope::Say, "",
                                 "targeted-bot-selected", message, RequestPriority::Direct,
-                                false, allowAiFollowup))
+                                false, allowAiFollowup, 0, nullptr, nullptr, false, nullptr, nullptr, "",
+                                nullptr, voiceTranscript, hearingRadiusYards, voiceProximity))
                         {
                             RecordSayConversationTurn(speaker->GetObjectGuid().GetRawValue(),
                                 selectedBot->GetObjectGuid().GetRawValue(), selectedBot->GetName(),
@@ -3460,7 +3969,8 @@ namespace AzerothVoices
             }
         }
         std::vector<Candidate> candidates = CollectCandidates(
-            speaker, scope, targetName, message, false, allowNpcReply && !npcHandled);
+            speaker, scope, targetName, message, false, allowNpcReply && !npcHandled,
+            0, 0, nullptr, voiceTranscript, hearingRadiusYards);
         if (selectedIsNpc && explicitBotMention)
         {
             candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
@@ -3625,10 +4135,14 @@ namespace AzerothVoices
         uint32_t acceptedResponders = 0;
         size_t candidateIndex = 0;
         uint32_t const maximum = scope == ChatScope::Whisper
-            ? 1
-            : (scopeMultiAddressed && targetMultiResponders > 1
-                ? targetMultiResponders
-                : m_config->maxResponders.maximum);
+            ? 1u
+            : (voiceProximity
+                ? (m_config->voiceAllowMultiVoice
+                    ? m_config->voiceMaxConcurrentReplies
+                    : 1u)
+                : (scopeMultiAddressed && targetMultiResponders > 1
+                    ? targetMultiResponders
+                    : m_config->maxResponders.maximum));
 
         while (candidateIndex < candidates.size() && acceptedResponders < maximum)
         {
@@ -3657,7 +4171,8 @@ namespace AzerothVoices
                         ? RequestPriority::Group : RequestPriority::Nearby);
                 std::string trigger = direct ? "direct-chat" : "overheard-chat";
                 if (!QueueDialogue(candidate.actor, speakerSnapshot, scope, channelName,
-                    trigger, message, priority, false, allowAiFollowup, 0, nullptr, nullptr, false, nullptr, nullptr, customContext))
+                    trigger, message, priority, false, allowAiFollowup, 0, nullptr, nullptr, false, nullptr, nullptr, customContext,
+                    nullptr, voiceTranscript, hearingRadiusYards, voiceProximity))
                     continue;
 
                 accepted = true;
@@ -3733,7 +4248,15 @@ namespace AzerothVoices
             if (!player || !player->IsInWorld())
                 continue;
             if (signal.kind == InboundSignal::Kind::Chat)
-                ProcessChat(player, signal.scope, signal.message, signal.targetName, signal.channelName);
+            {
+                if (signal.voiceTranscript &&
+                    (!player->GetSession() || player->GetSession()->IsHeadless() ||
+                     Script_IsAIControlled(player)))
+                    continue;
+                ProcessChat(player, signal.scope, signal.message, signal.targetName, signal.channelName,
+                    signal.voiceTranscript, signal.hearingRadiusYards,
+                    signal.voiceTranscript && signal.voiceProximity);
+            }
             else
                 ProcessEvent(player, signal.eventName, signal.message, signal.guildId,
                     signal.creatureEntry, signal.creatureRank, signal.itemQuality);
@@ -5449,7 +5972,15 @@ namespace AzerothVoices
                 completion.request.sentimentDeltaAvailable = hasSentimentDelta;
                 completion.request.sentimentDelta = sentimentDelta;
             }
-            std::vector<std::string> lines = Provider::SplitReply(*m_config, completion.responseText,
+            Config voiceSplitConfig;
+            Config const* splitConfig = m_config.get();
+            if (completion.request.maxCharsOverride > 0)
+            {
+                voiceSplitConfig = *m_config;
+                voiceSplitConfig.maximumReplyCharacters = completion.request.maxCharsOverride;
+                splitConfig = &voiceSplitConfig;
+            }
+            std::vector<std::string> lines = Provider::SplitReply(*splitConfig, completion.responseText,
                 completion.request.actor.name, completion.request.maxLinesOverride);
 
             // Probabilistic question self-answering:
@@ -5573,7 +6104,9 @@ namespace AzerothVoices
                 completion.request.groupId != 0)
             {
                 PartyGatePolicy const policy = PartyGatePolicyForTrigger(completion.request.trigger);
-                if (policy != PartyGatePolicy::Bypass)
+                if (policy != PartyGatePolicy::Bypass &&
+                    !(m_config->voiceAllowMultiVoice && completion.request.voiceProximity &&
+                      policy == PartyGatePolicy::Responsive))
                 {
                     std::string const partyKey = PartyPacingKey(completion.request.groupId,
                         completion.request.groupSubgroup ? static_cast<int32_t>(completion.request.groupSubgroup) : -1);
@@ -6933,6 +7466,10 @@ namespace AzerothVoices
 
         if (!m_started || m_stopping || !m_config || Clock::now() > request.expires)
             return false;
+        float const localDistance = EffectiveLocalDistance(*m_config, request.scope,
+            request.voiceTranscript, request.hearingRadiusYards);
+        float const npcPairDistance = (request.voiceTranscript && request.hearingRadiusYards > 0.0f)
+            ? localDistance : m_config->npcDistance;
         {
             std::lock_guard<std::mutex> lock(m_queueMutex);
             auto latest = m_latestRequestByActor.find(request.actor.guid);
@@ -6971,7 +7508,7 @@ namespace AzerothVoices
                 if (!currentActor || !previousActor || !currentActor->IsInWorld() ||
                     !previousActor->IsInWorld() ||
                     currentActor->GetMapId() != previousActor->GetMapId() ||
-                    !currentActor->IsWithinDist(previousActor, m_config->npcDistance, false))
+                    !currentActor->IsWithinDist(previousActor, npcPairDistance, false))
                     return false;
 
                 bool sharedHumanObserver = false;
@@ -6982,8 +7519,8 @@ namespace AzerothVoices
                     if (!IsOnlineRealPlayer(player) ||
                         player->GetMapId() != currentActor->GetMapId())
                         continue;
-                    if (currentActor->IsWithinDist(player, m_config->sayDistance, false) &&
-                        previousActor->IsWithinDist(player, m_config->sayDistance, false))
+                    if (currentActor->IsWithinDist(player, localDistance, false) &&
+                        previousActor->IsWithinDist(player, localDistance, false))
                     {
                         sharedHumanObserver = true;
                         break;
@@ -7009,31 +7546,62 @@ namespace AzerothVoices
 
             if (request.scope == ChatScope::Say || request.scope == ChatScope::Yell)
             {
-                float const observerDistance = request.scope == ChatScope::Yell
-                    ? m_config->yellDistance : m_config->sayDistance;
-                if (!HasNearbyRealPlayer(bot, observerDistance))
+                if (!HasNearbyRealPlayer(bot, localDistance))
                     return false;
             }
 
             switch (request.scope)
             {
                 case ChatScope::Say:
-                    bot->Say(text, LANG_UNIVERSAL);
+                {
+                    std::vector<uint64_t> suppressed;
+                    if (request.voiceTranscript)
+                        DeliverVoiceReplyRecipients(line, request, text, bot, *m_config,
+                            m_config->worldChannelName, suppressed);
+                    if (suppressed.empty())
+                        bot->Say(text, LANG_UNIVERSAL);
+                    else
                     {
-                        Player* receiver = request.speaker.guid ? ObjectAccessor::FindPlayer(ObjectGuid(request.speaker.guid)) : nullptr;
-                        ExecuteDeliveredEffects(line, bot, receiver && receiver->IsInWorld() ? receiver : nullptr, 0, false, false);
+                        WorldPacket packet;
+                        ChatHandler::BuildChatPacket(packet, CHAT_MSG_SAY, text.c_str(), LANG_UNIVERSAL,
+                            bot->GetChatTag(), bot->GetObjectGuid(), bot->GetName());
+                        float const range = std::min(
+                            sWorld.getConfig(CONFIG_FLOAT_LISTEN_RANGE_SAY), bot->GetYellRange());
+                        SendChatPacketToAudienceInRange(bot, &packet, range, suppressed);
                     }
+                    Player* receiver = request.speaker.guid ? ObjectAccessor::FindPlayer(ObjectGuid(request.speaker.guid)) : nullptr;
+                    ExecuteDeliveredEffects(line, bot, receiver && receiver->IsInWorld() ? receiver : nullptr, 0, false, false);
                     return true;
+                }
                 case ChatScope::Yell:
-                    bot->Yell(text, LANG_UNIVERSAL);
+                {
+                    std::vector<uint64_t> suppressed;
+                    if (request.voiceTranscript)
+                        DeliverVoiceReplyRecipients(line, request, text, bot, *m_config,
+                            m_config->worldChannelName, suppressed);
+                    if (suppressed.empty())
+                        bot->Yell(text, LANG_UNIVERSAL);
+                    else
+                    {
+                        WorldPacket packet;
+                        ChatHandler::BuildChatPacket(packet, CHAT_MSG_YELL, text.c_str(), LANG_UNIVERSAL,
+                            bot->GetChatTag(), bot->GetObjectGuid(), bot->GetName());
+                        SendChatPacketToAudienceInRange(bot, &packet, bot->GetYellRange(), suppressed);
+                    }
                     ExecuteDeliveredEffects(line, bot, nullptr, 0, false, false);
                     return true;
+                }
                 case ChatScope::Whisper:
                 {
                     Player* receiver = ObjectAccessor::FindPlayer(ObjectGuid(request.speaker.guid));
                     if (!IsOnlineRealPlayer(receiver))
                         return false;
-                    BotWhisperPlayer(bot, receiver, text);
+                    std::vector<uint64_t> suppressed;
+                    if (request.voiceTranscript)
+                        DeliverVoiceReplyRecipients(line, request, text, bot, *m_config,
+                            m_config->worldChannelName, suppressed);
+                    if (!IsSuppressedVoiceRecipient(suppressed, receiver->GetObjectGuid()))
+                        BotWhisperPlayer(bot, receiver, text);
                     NoteActorSpoke(request.actor.guid, Clock::now());
                     return true;
                 }
@@ -7055,7 +7623,14 @@ namespace AzerothVoices
                         bot->GetChatTag(), bot->GetObjectGuid(), bot->GetName());
                     int subgroup = request.scope == ChatScope::Party
                         ? group->GetMemberGroup(bot->GetObjectGuid()) : -1;
-                    group->BroadcastPacket(&packet, false, subgroup);
+                    std::vector<uint64_t> suppressed;
+                    if (request.voiceTranscript)
+                        DeliverVoiceReplyRecipients(line, request, text, bot, *m_config,
+                            m_config->worldChannelName, suppressed);
+                    if (suppressed.empty())
+                        group->BroadcastPacket(&packet, false, subgroup);
+                    else
+                        SendChatPacketToGroup(group, subgroup, &packet, suppressed);
                     if (request.scope == ChatScope::Party)
                     {
                         uint32_t const actualSubgroup = (subgroup >= 0) ? static_cast<uint32_t>(subgroup) : 0;
@@ -7076,14 +7651,33 @@ namespace AzerothVoices
                     if (!guild || !bot->GetSession() ||
                         !HasRealPlayerAudience(bot, request.scope, "", 0.0f))
                         return false;
-                    if (request.scope == ChatScope::Officer)
+                    if (request.scope == ChatScope::Officer &&
+                        !guild->HasRankRight(bot->GetRank(), GR_RIGHT_OFFCHATSPEAK))
+                        return false;
+                    uint32 const speakRight = request.scope == ChatScope::Officer
+                        ? GR_RIGHT_OFFCHATSPEAK : GR_RIGHT_GCHATSPEAK;
+                    bool const canSpeak = guild->HasRankRight(bot->GetRank(), speakRight);
+                    std::vector<uint64_t> suppressed;
+                    if (canSpeak && request.voiceTranscript)
+                        DeliverVoiceReplyRecipients(line, request, text, bot, *m_config,
+                            m_config->worldChannelName, suppressed);
+                    if (suppressed.empty())
                     {
-                        if (!guild->HasRankRight(bot->GetRank(), GR_RIGHT_OFFCHATSPEAK))
-                            return false;
-                        guild->BroadcastChatMsgToOfficers(bot->GetSession(), text.c_str(), LANG_UNIVERSAL);
+                        if (request.scope == ChatScope::Officer)
+                            guild->BroadcastChatMsgToOfficers(bot->GetSession(), text.c_str(), LANG_UNIVERSAL);
+                        else
+                            guild->BroadcastToGuild(bot->GetSession(), text.c_str(), LANG_UNIVERSAL);
                     }
                     else
-                        guild->BroadcastToGuild(bot->GetSession(), text.c_str(), LANG_UNIVERSAL);
+                    {
+                        WorldPacket packet;
+                        ChatMsg const chatType = request.scope == ChatScope::Officer ? CHAT_MSG_OFFICER : CHAT_MSG_GUILD;
+                        ChatHandler::BuildChatPacket(packet, chatType, text.c_str(), LANG_UNIVERSAL,
+                            bot->GetChatTag(), bot->GetObjectGuid(), bot->GetName());
+                        uint32 const listenRight = request.scope == ChatScope::Officer
+                            ? GR_RIGHT_OFFCHATLISTEN : GR_RIGHT_GCHATLISTEN;
+                        SendChatPacketToGuild(guild, listenRight, &packet, bot->GetObjectGuid(), suppressed);
+                    }
                     NoteActorSpoke(request.actor.guid, Clock::now());
                     return true;
                 }
@@ -7098,7 +7692,32 @@ namespace AzerothVoices
                     Channel* channel = manager ? manager->GetJoinChannel(channelName) : nullptr;
                     if (!channel)
                         return false;
-                    channel->Say(bot->GetObjectGuid(), text.c_str(), LANG_UNIVERSAL, true);
+                    std::vector<uint64_t> suppressed;
+                    if (request.voiceTranscript)
+                        DeliverVoiceReplyRecipients(line, request, text, bot, *m_config,
+                            m_config->worldChannelName, suppressed);
+                    if (suppressed.empty())
+                        channel->Say(bot->GetObjectGuid(), text.c_str(), LANG_UNIVERSAL, true);
+                    else
+                    {
+                        uint32 lang = LANG_UNIVERSAL;
+                        uint32 const channelId = channel->GetChannelId();
+                        if (channelId == CHANNEL_ID_LOCAL_DEFENSE || channelId == CHANNEL_ID_WORLD_DEFENSE)
+                        {
+                            if (ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(bot->GetRace()))
+                                lang = raceEntry->TeamID;
+                        }
+                        uint8 const honorRank = bot->GetHonorMgr().GetCurrentHonorRank();
+                        WorldPacket packet;
+                        ChatHandler::BuildChatPacket(packet, CHAT_MSG_CHANNEL, text.c_str(), static_cast<::Language>(lang),
+                            bot->GetChatTag(), bot->GetObjectGuid(), nullptr, ObjectGuid(), "",
+                            channel->GetName().c_str(), honorRank);
+                        ScriptRegistry<WorldScript>::ForEachEnabledHook(WORLDHOOK_ON_CHANNEL_BROADCAST,
+                            [&](WorldScript* s) { s->OnChannelBroadcast(bot->GetObjectGuid().GetCounter(), channel->GetName().c_str(), text.c_str()); });
+                        ScriptRegistry<PlayerScript>::ForEachEnabledHook(PLAYERHOOK_ON_CHAT_CHANNEL,
+                            [&](PlayerScript* s) { s->OnChatChannel(bot, channel->GetName().c_str(), text.c_str()); });
+                        SendChatPacketToChannel(channel, &packet, suppressed);
+                    }
                     NoteActorSpoke(request.actor.guid, Clock::now());
                     return true;
                 }
@@ -7135,7 +7754,21 @@ namespace AzerothVoices
             if (!creature->IsWithinLOSInMap(anchor) ||
                 !creature->IsVisibleForOrDetect(anchor, anchor, true))
                 return false;
-            creature->MonsterYell(text, LANG_UNIVERSAL, anchor);
+            std::vector<uint64_t> suppressed;
+            if (request.voiceTranscript)
+                DeliverVoiceReplyRecipients(line, request, text, creature, *m_config,
+                    m_config->worldChannelName, suppressed);
+            if (suppressed.empty())
+                creature->MonsterYell(text, LANG_UNIVERSAL, anchor);
+            else
+            {
+                WorldPacket packet;
+                ChatHandler::BuildChatPacket(packet, CHAT_MSG_MONSTER_YELL, text.c_str(), LANG_UNIVERSAL,
+                    CHAT_TAG_NONE, creature->GetObjectGuid(), creature->GetName(),
+                    anchor->GetObjectGuid(), anchor->GetName());
+                SendChatPacketToAudienceInRange(creature, &packet,
+                    sWorld.getConfig(CONFIG_FLOAT_LISTEN_RANGE_YELL), suppressed);
+            }
             NoteActorSpoke(request.actor.guid, Clock::now());
             ExecuteDeliveredEffects(line, creature, anchor, 0, false, false);
             return true;
@@ -7148,12 +7781,26 @@ namespace AzerothVoices
             // audible to the observing real player.
             if (!anchor->IsAlive() || CurrentInstanceId(creature) != CurrentInstanceId(anchor) ||
                 creature->IsInCombat() ||
-                !creature->IsWithinDist(anchor, m_config->sayDistance, false) ||
+                !creature->IsWithinDist(anchor, localDistance, false) ||
                 !creature->IsWithinLOSInMap(anchor) ||
                 !creature->IsVisibleForOrDetect(anchor, anchor, true) ||
                 !EvaluateProximityCreature(creature, *m_config, request.trigger == "npc-random").eligible)
                 return false;
-            creature->MonsterSay(text, LANG_UNIVERSAL, anchor);
+            std::vector<uint64_t> suppressed;
+            if (request.voiceTranscript)
+                DeliverVoiceReplyRecipients(line, request, text, creature, *m_config,
+                    m_config->worldChannelName, suppressed);
+            if (suppressed.empty())
+                creature->MonsterSay(text, LANG_UNIVERSAL, anchor);
+            else
+            {
+                WorldPacket packet;
+                ChatHandler::BuildChatPacket(packet, CHAT_MSG_MONSTER_SAY, text.c_str(), LANG_UNIVERSAL,
+                    CHAT_TAG_NONE, creature->GetObjectGuid(), creature->GetName(),
+                    anchor->GetObjectGuid(), anchor->GetName());
+                SendChatPacketToAudienceInRange(creature, &packet,
+                    sWorld.getConfig(CONFIG_FLOAT_LISTEN_RANGE_SAY), suppressed);
+            }
             Unit* directedTarget = nullptr;
             if (request.proximityScene && request.speaker.guid)
             {
@@ -7163,15 +7810,31 @@ namespace AzerothVoices
             return true;
         }
 
-        if (EvaluateNpcSpeaker(creature, m_config->sayDistance, *m_config) !=
+        if (EvaluateNpcSpeaker(creature, localDistance, *m_config) !=
                 NpcEligibilityResult::Eligible ||
             (m_config->disableRepliesInCombat && creature->IsInCombat()))
             return false;
 
         Player* receiver = ObjectAccessor::FindPlayer(ObjectGuid(request.speaker.guid));
-        creature->MonsterSay(text, LANG_UNIVERSAL,
-            receiver && receiver->IsInWorld() ? receiver : nullptr);
-        ExecuteDeliveredEffects(line, creature, receiver && receiver->IsInWorld() ? receiver : nullptr, 0, false, false);
+        Unit* target = receiver && receiver->IsInWorld()
+            ? static_cast<Unit*>(receiver) : nullptr;
+        std::vector<uint64_t> suppressed;
+        if (request.voiceTranscript)
+            DeliverVoiceReplyRecipients(line, request, text, creature, *m_config,
+                m_config->worldChannelName, suppressed);
+        if (suppressed.empty())
+            creature->MonsterSay(text, LANG_UNIVERSAL, target);
+        else
+        {
+            WorldPacket packet;
+            ChatHandler::BuildChatPacket(packet, CHAT_MSG_MONSTER_SAY, text.c_str(), LANG_UNIVERSAL,
+                CHAT_TAG_NONE, creature->GetObjectGuid(), creature->GetName(),
+                target ? target->GetObjectGuid() : ObjectGuid(),
+                target ? target->GetName() : "");
+            SendChatPacketToAudienceInRange(creature, &packet,
+                sWorld.getConfig(CONFIG_FLOAT_LISTEN_RANGE_SAY), suppressed);
+        }
+        ExecuteDeliveredEffects(line, creature, target, 0, false, false);
         return true;
     }
 
@@ -11665,7 +12328,9 @@ namespace AzerothVoices
                 std::chrono::seconds(m_config->bossDialogueDirectedReplyCooldownSeconds);
     }
 
-    bool Manager::QueueBossDirectedReply(Player* speaker, std::string const& message)
+    bool Manager::QueueBossDirectedReply(Player* speaker, std::string const& message,
+                                         bool voiceTranscript, float hearingRadiusYards,
+                                         bool voiceProximity)
     {
         if (!m_config || !m_config->bossDialogueEnabled || !speaker)
             return false;
@@ -11705,7 +12370,8 @@ namespace AzerothVoices
             presence.anchorPlayerGuid = playerGuid;
             if (QueueDialogue(actor, SnapshotSpeaker(speaker), ChatScope::Say, "",
                     "boss-directed", message, RequestPriority::Direct, false, false,
-                    0, nullptr, &presence, true))
+                    0, nullptr, &presence, true, nullptr, nullptr, "", nullptr,
+                    voiceTranscript, hearingRadiusYards, voiceProximity))
                 return true;
         }
         return false;
@@ -11714,12 +12380,17 @@ namespace AzerothVoices
     bool Manager::ProcessPlayerSay(Player* speaker, std::string const& message,
                                    std::string const& /*targetName*/,
                                    std::string const& /*channelName*/,
-                                   Creature** outHandledNpc)
+                                   Creature** outHandledNpc,
+                                   bool voiceTranscript, float hearingRadiusYards,
+                                   bool voiceProximity)
     {
         if (!m_started || !m_config || !speaker || !m_config->npcReplies)
             return false;
 
-        float const distance = m_config->npcDistance;
+        float const localDistance = EffectiveLocalDistance(*m_config, ChatScope::Say,
+            voiceTranscript, hearingRadiusYards);
+        float const distance = EffectiveNpcDistance(*m_config, ChatScope::Say,
+            voiceTranscript, hearingRadiusYards);
         MaNGOS::AllWorldObjectsInRange check(speaker, distance);
         std::list<Creature*> creatures;
         MaNGOS::CreatureListSearcher<MaNGOS::AllWorldObjectsInRange> searcher(creatures, check);
@@ -11740,7 +12411,7 @@ namespace AzerothVoices
                 if (creature->IsInCombat() || NpcPlayableFactionReaction(creature) >= REP_NEUTRAL)
                     continue;
             }
-            else if (EvaluateNpcSpeaker(creature, m_config->sayDistance, *m_config) !=
+            else if (EvaluateNpcSpeaker(creature, localDistance, *m_config) !=
                      NpcEligibilityResult::Eligible)
                 continue;
             candidates.push_back(creature);
@@ -11754,12 +12425,14 @@ namespace AzerothVoices
         {
             Creature* chosen = candidates[match.index];
             if (ClassifyCreatureBoss(chosen, *m_config).boss)
-                return QueueBossDirectedReply(speaker, message);
+                return QueueBossDirectedReply(speaker, message, voiceTranscript, hearingRadiusYards, voiceProximity);
             NpcDisposition const disposition = ClassifyNpcDisposition(chosen, speaker);
             ActorSnapshot actor = SnapshotCreature(chosen, speaker, disposition,
                 match.kind == NameMatchKind::FullName ? "named-full" : "named-first");
             if (QueueDialogue(actor, SnapshotSpeaker(speaker), ChatScope::Say, "",
-                    "targeted-npc-named", message, RequestPriority::Direct, false, false))
+                    "targeted-npc-named", message, RequestPriority::Direct, false, false,
+                    0, nullptr, nullptr, false, nullptr, nullptr, "", nullptr,
+                    voiceTranscript, hearingRadiusYards, voiceProximity))
             {
                 RecordSayConversationTurn(speaker->GetObjectGuid().GetRawValue(),
                     chosen->GetObjectGuid().GetRawValue(), chosen->GetName(),
@@ -11777,14 +12450,16 @@ namespace AzerothVoices
             Creature* selectedNpc = GetCreatureFromAnchor(*speaker, selected);
             if (selectedNpc && selectedNpc->IsInWorld() && selectedNpc->IsAlive() &&
                 selectedNpc->IsWithinLOSInMap(speaker) &&
-                EvaluateNpcSpeaker(selectedNpc, m_config->sayDistance, *m_config) ==
+                EvaluateNpcSpeaker(selectedNpc, localDistance, *m_config) ==
                     NpcEligibilityResult::Eligible &&
                 (!m_config->disableRepliesInCombat || !selectedNpc->IsInCombat()))
             {
                 NpcDisposition const disposition = ClassifyNpcDisposition(selectedNpc, speaker);
                 ActorSnapshot actor = SnapshotCreature(selectedNpc, speaker, disposition, "selected");
                 if (QueueDialogue(actor, SnapshotSpeaker(speaker), ChatScope::Say, "",
-                        "targeted-npc-selected", message, RequestPriority::Direct, false, false))
+                        "targeted-npc-selected", message, RequestPriority::Direct, false, false,
+                        0, nullptr, nullptr, false, nullptr, nullptr, "", nullptr,
+                        voiceTranscript, hearingRadiusYards, voiceProximity))
                 {
                     RecordSayConversationTurn(speaker->GetObjectGuid().GetRawValue(),
                         selectedNpc->GetObjectGuid().GetRawValue(), selectedNpc->GetName(),
@@ -11808,16 +12483,18 @@ namespace AzerothVoices
                 {
                     Creature* partner = GetCreatureFromAnchor(*speaker, ObjectGuid(activeConv->partnerGuid));
                     if (partner && partner->IsInWorld() && partner->IsAlive() &&
-                        partner->IsWithinDist(speaker, m_config->sayDistance, false) &&
+                        partner->IsWithinDist(speaker, localDistance, false) &&
                         partner->IsWithinLOSInMap(speaker) &&
                         (!m_config->disableRepliesInCombat || !partner->IsInCombat()) &&
-                        EvaluateNpcSpeaker(partner, m_config->sayDistance, *m_config) == NpcEligibilityResult::Eligible)
+                        EvaluateNpcSpeaker(partner, localDistance, *m_config) == NpcEligibilityResult::Eligible)
                     {
                         NpcDisposition const disposition = ClassifyNpcDisposition(partner, speaker);
                         ActorSnapshot actor = SnapshotCreature(partner, speaker, disposition, "conversation-sequence");
                         if (QueueDialogue(actor, SnapshotSpeaker(speaker), ChatScope::Say, "",
                                 "targeted-npc-conversation-sequence", message, RequestPriority::Direct,
-                                false, false, activeConv->turnCount))
+                                false, false, activeConv->turnCount,
+                                nullptr, nullptr, false, nullptr, nullptr, "", nullptr,
+                                voiceTranscript, hearingRadiusYards, voiceProximity))
                         {
                             RecordSayConversationTurn(speaker->GetObjectGuid().GetRawValue(),
                                 activeConv->partnerGuid, activeConv->partnerName,
@@ -11849,7 +12526,7 @@ namespace AzerothVoices
             {
                 Creature* participant = GetCreatureFromAnchor(*speaker, ObjectGuid(guid));
                 if (!participant || !participant->IsAlive() || participant->IsInCombat() ||
-                    !participant->IsWithinDist(speaker, m_config->sayDistance, false) ||
+                    !participant->IsWithinDist(speaker, localDistance, false) ||
                     !participant->IsWithinLOSInMap(speaker) ||
                     !EvaluateProximityCreature(participant, *m_config).eligible)
                     continue;
@@ -11857,7 +12534,9 @@ namespace AzerothVoices
                 ActorSnapshot actor = SnapshotCreature(participant, speaker, disposition,
                     "scene-participant");
                 if (QueueDialogue(actor, SnapshotSpeaker(speaker), ChatScope::Say, "",
-                        "targeted-npc-scene", message, RequestPriority::Direct, false, false))
+                        "targeted-npc-scene", message, RequestPriority::Direct, false, false,
+                        0, nullptr, nullptr, false, nullptr, nullptr, "", nullptr,
+                        voiceTranscript, hearingRadiusYards, voiceProximity))
                 {
                     if (outHandledNpc)
                         *outHandledNpc = participant;
