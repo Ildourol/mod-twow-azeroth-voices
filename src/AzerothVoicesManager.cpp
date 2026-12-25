@@ -2513,7 +2513,7 @@ namespace AzerothVoices
     {
         if (!m_config || !m_config->languageEnabled) return "Language support disabled (no language prompt overhead).";
         auto const wIt = m_config->languageScopeChances.find("world");
-        uint32_t const wChance = (wIt != m_config->languageScopeChances.end()) ? wIt->second : 50;
+        uint32_t const wChance = (wIt != m_config->languageScopeChances.end()) ? wIt->second : 10;
         std::string status = "English + " + Language::Name(m_config->languageSecondary) +
             "; world=" + (wChance > 0 ? (std::to_string(wChance) + "%") : "English only");
         for (auto const& entry : m_config->languageScopeChances)
@@ -9123,13 +9123,13 @@ namespace AzerothVoices
 
         uint64_t const playerGuid = player->GetObjectGuid().GetRawValue();
         {
-            uint32_t const worldChance = m_config->languageScopeChances.count("world") ? m_config->languageScopeChances.at("world") : 50;
+            uint32_t const worldChance = m_config->languageScopeChances.count("world") ? m_config->languageScopeChances.at("world") : 10;
             bool const worldAllowed = (worldChance > 0);
             std::string payload = "LANGUAGE_INFO " + std::to_string(m_config->languageEnabled ? 1 : 0) + " " +
                 m_config->languageSecondary + " " + std::to_string(worldAllowed ? 1 : 0);
             for (auto const* scope : {"world","guild","party","raid","whisper","say","yell","channel"}) {
                 auto value = m_config->languageScopeChances.find(scope);
-                payload += " " + std::to_string(value == m_config->languageScopeChances.end() ? (std::string(scope)=="world"?50:(std::string(scope)=="channel"?0:100)) : value->second);
+                payload += " " + std::to_string(value == m_config->languageScopeChances.end() ? (std::string(scope)=="world"?10:(std::string(scope)=="channel"?0:100)) : value->second);
             }
             logicalPayloads.push_back(payload);
         }

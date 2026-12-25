@@ -83,7 +83,7 @@ By directly embedding an asynchronous non-blocking HTTP/HTTPS provider client in
   - **Inquiries / Questions**: Practical questions that trigger other bots in the party or world channel to chim in and answer.
 
 ### 5. Dynamic Token Budgeting & Adaptive Length
-- **Mode 2 Dynamic Roll**: Randomly rolls token budgets between `MinTokens` (default 20) and `MaxTokens` (default 100) per dialogue turn.
+- **Mode 2 Dynamic Roll**: Randomly rolls token budgets between `MinTokens` (default 30) and `MaxTokens` (default 100) per dialogue turn.
 - **Adaptive Prompt Guidance**: Dynamically appends proportional brevity instructions (`Short`, `Medium`, `Long`) to align output volume with the assigned budget.
 - **Short Greeting Capping**: Automatically clamps token budgets to 25 and max lines to 1 when short greetings like *"hi"*, *"yo"*, *"sup"*, or *"rdy"* are detected.
 
@@ -108,7 +108,7 @@ flowchart TD
         PacingGate["PartyGate & World Pacing\n(Timeline Reservation)"]
         NoveltyRing["Jaccard Novelty Ring\n(Topic Deduplication)"]
         Queue["Producer-Consumer Queue\n(Priority Deadlines)"]
-        WorkerPool["Background Worker Threads\n(1 to 16 Workers)"]
+        WorkerPool["Background Worker Threads\n(1 to 32 Workers)"]
     end
 
     subgraph LLMProviders["External LLM Providers"]
@@ -263,7 +263,7 @@ AzerothVoices.ConnectTimeoutSeconds = 10
 AiPlayerbot.LLMGenerationTimeout = 60
 AzerothVoices.WorkerThreads = 8
 AzerothVoices.TokenRange.Mode = 2
-AzerothVoices.MinTokens = 20
+AzerothVoices.MinTokens = 30
 AzerothVoices.MaxTokens = 100
 AzerothVoices.AdaptiveLengthGuidance.Enable = 1
 AzerothVoices.GlobalRequestsPerMinute = 120
@@ -335,15 +335,15 @@ Match the model tag to the installed model. A connection failure here must be fi
 [worldserver]
 AzerothVoices.WorldChat.Barrens.Enable = 1
 AzerothVoices.WorldChat.Barrens.CheckIntervalSeconds = 60
-AzerothVoices.WorldChat.Barrens.StartChance = 12
+AzerothVoices.WorldChat.Barrens.StartChance = 20
 AzerothVoices.WorldChat.Barrens.TopicSource = hybrid
 AzerothVoices.WorldChat.Barrens.AITopicChance = 75
 AzerothVoices.WorldChat.Barrens.MinParticipants = 3
 AzerothVoices.WorldChat.Barrens.MaxParticipants = 5
 AzerothVoices.WorldChat.Barrens.MinMessages = 6
 AzerothVoices.WorldChat.Barrens.MaxMessages = 15
-AzerothVoices.WorldChat.Barrens.CooldownMinSeconds = 900
-AzerothVoices.WorldChat.Barrens.CooldownMaxSeconds = 1800
+AzerothVoices.WorldChat.Barrens.CooldownMinSeconds = 600
+AzerothVoices.WorldChat.Barrens.CooldownMaxSeconds = 1200
 AzerothVoices.WorldChat.Barrens.PauseDuringPlayerChatSeconds = 10
 AzerothVoices.WorldChat.Barrens.BeatMode = auto
 AzerothVoices.WorldChat.Barrens.ProfanityMode = auto
@@ -423,18 +423,20 @@ Azeroth Voices implements persistent narrative continuity, multi-addressed group
 
 Azeroth Voices features native, zero-core-patch conversational visual actions: physical emote gestures (e.g., nod, shrug, laugh), delayed listener reactions, third-person roleplay `/emote` text, and temporary NPC facing turns during spatial dialogue.
 
-All emote features strictly adhere to **The Unediting Doctrine** and default to `0` (disabled) out of the box for a clean, non-intrusive first installation.
+All emote features strictly adhere to **The Unediting Doctrine**. Gesture, listener-reaction, and roleplay-text switches default to `0` (disabled); NPC speech gestures (`NpcTalk`) and NPC facing (`NpcFaceTarget`) default to `1` (enabled).
 
 ### Configuration Switches (Category 25)
 
 | Setting (prefix `AzerothVoices.Emotes.`) | Default | Description |
 | :--- | :--- | :--- |
 | `BotTalk` | `0` | Enables speaker emote gestures for PlayerBots during whispers, party, raid, say, and yell. |
-| `NpcTalk` | `0` | Enables speaker emote gestures for NPCs during say and proximity chatter. |
+| `NpcTalk` | `1` | Enables speaker emote gestures for NPCs during say and proximity chatter. |
+| `NpcTalk.Chance` | `100` | Percentage chance that an eligible NPC speech line also plays an emote gesture. |
 | `General` | `0` | Enables speaker emote gestures in public channels (World, General, Trade, LocalDefense). |
 | `ListenerReactions` | `0` | Enables delayed listener reactions (750ms after speech) for nearby conversation partners. |
 | `RoleplayText` | `0` | Enables third-person text emotes (`CHAT_MSG_EMOTE`, e.g., *"Bob nods thoughtfully."*). |
-| `NpcFaceTarget` | `0` | Enables temporary NPC facing turns towards the speaker or conversational partner during dialogue. |
+| `NpcFaceTarget` | `1` | Enables temporary NPC facing turns towards the speaker or conversational partner during dialogue. |
+| `NpcFaceDurationSeconds` | `5` | Duration in seconds of the temporary NPC facing lease (range 1-60). |
 
 ### Route vs. Visual Effect Matrix
 
@@ -462,7 +464,7 @@ Greetings, traveler! What brings you to these parts?
 ### Pacing, Cooldowns & Safe Idle Invariants
 
 - **750ms Listener Reaction Delay**: Listener gestures are enqueued with a 750ms delay, ensuring listeners react naturally *after* the speaker delivers dialogue rather than firing simultaneously.
-- **1500ms NPC Facing Lease**: NPCs safely turn to face their conversational partner, holding that heading for 1500ms before smoothly restoring their original spawn orientation.
+- **NPC Facing Lease**: NPCs safely turn to face their conversational partner, holding that heading for `AzerothVoices.Emotes.NpcFaceDurationSeconds` (default 5 seconds) before smoothly restoring their original spawn orientation.
 - **Non-Intrusive Motion Safety**: Facing turns and gestures are only executed when units are in a **Safe Idle** state: out of combat, not casting spells, not moving, and under `IDLE_MOTION_TYPE`. Any movement, aggro, or damage immediately breaks the lease without forcing orientation resets.
 - **Per-Actor Cooldowns**:
   - Speaker Gestures: 8 seconds
@@ -488,7 +490,7 @@ Azeroth Voices includes an entirely in-process, **0-token interactive emote perc
 #### Key Mechanics of the 0-Token Engine:
 - **Human-Like Reaction Delay**: When a player emotes at a bot or NPC, the mirror animation is delayed by 800ms–2500ms to mimic realistic human reaction time rather than firing instantly.
 - **Contagious Party Celebrations**: When a player or bot does a celebratory emote (`/dance`, `/cheer`, `/laugh`, `/victory`), nearby party bots within 30 yards organically join in with staggered delays (500ms–2000ms), creating spontaneous post-boss celebrations with **0 API tokens**.
-- **Friendly Town NPC Social Acknowledgement**: Town guards and vendors turn to face the player, salute or wave back, and safely restore their spawn orientation via a 1500ms lease.
+- **Friendly Town NPC Social Acknowledgement**: Town guards and vendors turn to face the player, salute or wave back, and safely restore their spawn orientation after the configured facing duration (`Emotes.NpcFaceDurationSeconds`, default 5 seconds).
 - **Cross-Faction Spectator Atmosphere**: Opposing faction bots spectating duels execute visual reactions (`cheer`, `applaud`, `roar`, `threaten`), bypassing chat language barriers without packet spam.
 
 ### Hot Reload & Instant Rollback
@@ -550,7 +552,7 @@ World of Warcraft\Interface\AddOns\AzerothVoices\
 ### 1. Bots are not speaking or replying
 - Verify `AzerothVoices.Enable = 1` in `mod-azeroth-voices.conf`.
 - Execute `.av test` in-game to verify network connectivity to your LLM endpoint.
-- Verify that `AzerothVoices.MinOnlineRealPlayers` is satisfied (bots do not speak to empty realms).
+- Verify that at least one real player is online and nearby/in-channel as required: bot-originated World chatter needs one online real player on the server, and local Say replies/listeners need a real player within `SayDistance`. (There is no `AzerothVoices.MinOnlineRealPlayers` setting; bots do not speak to empty realms.)
 - Check `server.log` for HTTP status codes (e.g. `401 Unauthorized` indicates an invalid API key).
 
 ### 2. Barrens conversations are not starting

@@ -1128,7 +1128,7 @@ AzerothVoices.Proximity.ScanSecondsInstance = 30
 
 # AzerothVoices.Proximity.OutdoorChance
 #     Description: Trigger chance per outdoor scan, before zone fatigue. (Percentage.)
-#     Default:     10
+#     Default:     20
 AzerothVoices.Proximity.OutdoorChance = 20
 
 # AzerothVoices.Proximity.InstanceChance
@@ -1187,13 +1187,13 @@ AzerothVoices.Proximity.EntityCooldownSeconds = 300
 # AzerothVoices.Proximity.ZoneFatigueScenes
 #     Description: Scenes a zone may produce before its trigger chance starts decaying.
 #                  (Scenes, 1-100.)
-#     Default:     3
+#     Default:     5
 AzerothVoices.Proximity.ZoneFatigueScenes = 5
 
 # AzerothVoices.Proximity.ZoneFatigueDecayPercent
 #     Description: Decay applied per scene beyond ZoneFatigueScenes and per scene-free
 #                  scan, floored at 1 percent. (Percentage.)
-#     Default:     20
+#     Default:     15
 AzerothVoices.Proximity.ZoneFatigueDecayPercent = 15
 
 # AzerothVoices.Proximity.MinimumSpeakers
@@ -1210,7 +1210,7 @@ AzerothVoices.Proximity.MaximumSpeakers = 2
 # AzerothVoices.Proximity.ConversationChance
 #     Description: Chance a scene becomes a multi-line conversation instead of one line.
 #                  (Percentage.)
-#     Default:     25
+#     Default:     45
 AzerothVoices.Proximity.ConversationChance = 45
 
 # AzerothVoices.Proximity.MaximumLines
@@ -2427,7 +2427,7 @@ AzerothVoices.WorldChat.Barrens.CheckIntervalSeconds = 60
 
 # AzerothVoices.WorldChat.Barrens.StartChance
 #     Description: Percent chance to start a Barrens scene per eligible check pass. (0-100.)
-#     Default:     10
+#     Default:     20
 AzerothVoices.WorldChat.Barrens.StartChance = 20
 
 # AzerothVoices.WorldChat.Barrens.CooldownMinSeconds
@@ -3483,7 +3483,8 @@ AzerothVoices.GossipRelay.CooldownSeconds = 600
 # Server-controlled NPC and PlayerBot physical animation, listener reactions, roleplay actions,
 # and immersion-facing during live dialogue delivery.
 #
-# All keys default to 0 (disabled), preserving baseline Vanilla chat behavior byte-for-byte.
+# Most keys default to 0 (disabled) except NpcTalk (1), NpcTalk.Chance (100), and NpcFaceTarget (1),
+# preserving low-noise Vanilla chat behavior.
 # Non-intrusive: zero core/bot engine edits, zero DB migrations, zero client addon installation required.
 ###################################################################################################
 

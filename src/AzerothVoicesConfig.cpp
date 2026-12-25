@@ -290,12 +290,12 @@ namespace AzerothVoices
         Config c;
         c.languageEnabled = sConfig.GetBoolDefault("AzerothVoices.Language.Enable", false);
         if (c.languageEnabled) {
-            c.languageSecondary = Language::Normalize(Trim(sConfig.GetStringDefault("AzerothVoices.Language.Secondary", "GR")));
-            c.languageRepair = sConfig.GetBoolDefault("AzerothVoices.Language.Repair.Enable", true);
-            std::map<std::string,uint32_t> defaults = {{"world",50},{"guild",100},{"party",100},{"raid",100},{"whisper",100},{"say",100},{"yell",100},{"channel",0}};
+            c.languageSecondary = Language::Normalize(Trim(sConfig.GetStringDefault("AzerothVoices.Language.Secondary", "")));
+            c.languageRepair = sConfig.GetBoolDefault("AzerothVoices.Language.Repair.Enable", false);
+            std::map<std::string,uint32_t> defaults = {{"world",10},{"guild",100},{"party",100},{"raid",0},{"whisper",100},{"say",20},{"yell",10},{"channel",0}};
             auto parsed = defaults;
             std::set<std::string> seen;
-            std::string raw = Trim(sConfig.GetStringDefault("AzerothVoices.Language.ScopeSecondaryChance", "World:50,Guild:100,Party:100,Raid:100,Whisper:100,Say:100,Yell:100,Channel:0"));
+            std::string raw = Trim(sConfig.GetStringDefault("AzerothVoices.Language.ScopeSecondaryChance", "World:10,Guild:100,Party:100,Raid:0,Whisper:100,Say:20,Yell:10,Channel:0"));
             bool valid = !raw.empty() && raw.back() != ',';
             std::istringstream scopes(raw); std::string part;
             while (std::getline(scopes, part, ',')) {
@@ -334,7 +334,7 @@ namespace AzerothVoices
         c.providerMode = Trim(sConfig.GetStringDefault("AzerothVoices.ProviderMode", "ChatCompletions"));
         c.endpoint = Trim(sConfig.GetStringDefault("AiPlayerbot.LLMApiEndpoint", "https://api.openai.com/v1/chat/completions"));
         c.apiKey = Trim(sConfig.GetStringDefault("AiPlayerbot.LLMApiKey", "env:OPENAI_API_KEY"));
-        c.model = Trim(sConfig.GetStringDefault("AzerothVoices.Model", "gpt-4.1-mini"));
+        c.model = Trim(sConfig.GetStringDefault("AzerothVoices.Model", "gpt-4o-mini"));
         c.apiJsonTemplate = Trim(sConfig.GetStringDefault("AiPlayerbot.LLMApiJson", ""));
         c.caCertFile = Trim(sConfig.GetStringDefault("AzerothVoices.CACertFile", ""));
         c.allowInsecureLocalHttp = sConfig.GetBoolDefault("AzerothVoices.AllowLocalHttp", true);
@@ -345,7 +345,7 @@ namespace AzerothVoices
         c.tokenRangeMode = Positive("AzerothVoices.TokenRange.Mode", 2, 1);
         if (sConfig.GetIntDefault("AzerothVoices.MinTokens.Enable", -1) != -1)
             c.tokenRangeMode = sConfig.GetBoolDefault("AzerothVoices.MinTokens.Enable", true) ? 2 : 1;
-        c.minTokens = Positive("AzerothVoices.MinTokens", 20, 1);
+        c.minTokens = Positive("AzerothVoices.MinTokens", 30, 1);
         c.maxTokens = Positive("AzerothVoices.MaxTokens", 100, 1);
         if (c.minTokens > c.maxTokens)
             std::swap(c.minTokens, c.maxTokens);
@@ -612,7 +612,7 @@ namespace AzerothVoices
         c.nameMentionChance = Percent("AzerothVoices.Chance.NameMention", 70);
         c.overhearChance = Percent("AzerothVoices.Chance.Overhear", 8);
         c.sayConversationReplyWindowSeconds = Bounded(
-            "AzerothVoices.Say.ConversationReplyWindowSeconds", 30, 5, 300);
+            "AzerothVoices.Say.ConversationReplyWindowSeconds", 45, 5, 300);
         c.sayConversationMaxTurns = Bounded(
             "AzerothVoices.Say.ConversationMaxTurns", 5, 1, 20);
         c.partySpeakerRotationPenalty = Percent(
@@ -644,21 +644,21 @@ namespace AzerothVoices
         c.proximityMinimumGapSeconds = Bounded("AzerothVoices.Proximity.Pacing.MinimumGapSeconds", 45, 0, 86400);
         c.proximityPauseDuringPlayerChatSeconds = Bounded("AzerothVoices.Proximity.Pacing.PauseDuringPlayerChatSeconds", 45, 0, 3600);
         c.proximityOutdoorScanSeconds = Positive("AzerothVoices.Proximity.ScanSecondsOutdoor",
-            Positive("AzerothVoices.Proximity.OutdoorScanSeconds", 30, 5), 5);
+            Positive("AzerothVoices.Proximity.OutdoorScanSeconds", 60, 5), 5);
         c.proximityInstanceScanSeconds = Positive("AzerothVoices.Proximity.ScanSecondsInstance",
             Positive("AzerothVoices.Proximity.InstanceScanSeconds", 30, 2), 2);
-        c.proximityOutdoorChance = Percent("AzerothVoices.Proximity.OutdoorChance", 15);
-        c.proximityInstanceChance = Percent("AzerothVoices.Proximity.InstanceChance", 100);
-        c.proximityConversationChance = Percent("AzerothVoices.Proximity.ConversationChance", 50);
-        c.proximityMinimumSpeakers = Bounded("AzerothVoices.Proximity.MinimumSpeakers", 2, 1, 10);
+        c.proximityOutdoorChance = Percent("AzerothVoices.Proximity.OutdoorChance", 20);
+        c.proximityInstanceChance = Percent("AzerothVoices.Proximity.InstanceChance", 35);
+        c.proximityConversationChance = Percent("AzerothVoices.Proximity.ConversationChance", 45);
+        c.proximityMinimumSpeakers = Bounded("AzerothVoices.Proximity.MinimumSpeakers", 1, 1, 10);
         c.proximityMaximumSpeakers = Bounded("AzerothVoices.Proximity.MaximumSpeakers", 2, 1, 10);
-        c.proximityMaximumLines = Bounded("AzerothVoices.Proximity.MaximumLines", 4, 1, 10);
-        c.proximityTurnGapSeconds = Bounded("AzerothVoices.Proximity.TurnGapSeconds", 6, 1, 60);
+        c.proximityMaximumLines = Bounded("AzerothVoices.Proximity.MaximumLines", 3, 1, 10);
+        c.proximityTurnGapSeconds = Bounded("AzerothVoices.Proximity.TurnGapSeconds", 3, 1, 60);
         c.proximityReplyWindowSeconds = Bounded("AzerothVoices.Proximity.ReplyWindowSeconds", 30, 5, 300);
         c.proximityMaximumReplyTurns = Bounded("AzerothVoices.Proximity.MaximumReplyTurns", 5, 1, 20);
         c.proximityEntityCooldownSeconds = Positive("AzerothVoices.Proximity.EntityCooldownSeconds", 300);
-        c.proximityZoneFatigueScenes = Bounded("AzerothVoices.Proximity.ZoneFatigueScenes", 3, 1, 20);
-        c.proximityZoneFatigueDecayPercent = Percent("AzerothVoices.Proximity.ZoneFatigueDecayPercent", 20);
+        c.proximityZoneFatigueScenes = Bounded("AzerothVoices.Proximity.ZoneFatigueScenes", 5, 1, 20);
+        c.proximityZoneFatigueDecayPercent = Percent("AzerothVoices.Proximity.ZoneFatigueDecayPercent", 15);
         c.proximityIncludeInstances = sConfig.GetBoolDefault("AzerothVoices.Proximity.IncludeInstances", true);
         c.proximitySpeakerAllowEntries = UnsignedSet("AzerothVoices.Proximity.Speaker.AllowEntries", "");
         c.proximitySpeakerDenyEntries = UnsignedSet("AzerothVoices.Proximity.Speaker.DenyEntries", "");
@@ -705,7 +705,7 @@ namespace AzerothVoices
         c.bossDialogueDirectedReplyCooldownSeconds = Positive("AzerothVoices.BossDialogue.DirectedReplyCooldownSeconds", 15);
         c.bossDialogueMinimumWords = Bounded("AzerothVoices.BossDialogue.MinimumWords", 5, 1, 20);
         c.bossDialogueMaximumWords = Bounded("AzerothVoices.BossDialogue.MaximumWords", 22, 1, 100);
-        c.bossDialogueMaximumCharacters = Bounded("AzerothVoices.BossDialogue.MaximumCharacters", 180, 1, 500);
+        c.bossDialogueMaximumCharacters = Bounded("AzerothVoices.BossDialogue.MaximumCharacters", 140, 1, 500);
         c.bossDialogueAllowEntries = UnsignedSet("AzerothVoices.BossDialogue.AllowEntries", "");
         c.bossDialogueDenyEntries = UnsignedSet("AzerothVoices.BossDialogue.DenyEntries", "");
 
@@ -717,12 +717,12 @@ namespace AzerothVoices
         c.groupBotSpeakerCooldownSeconds = Bounded("AzerothVoices.GroupChatter.Pacing.BotSpeakerCooldownSeconds", 60, 0, 86400);
         c.groupPauseDuringPlayerChatSeconds = Bounded("AzerothVoices.GroupChatter.Pacing.PauseDuringPlayerChatSeconds", 30, 0, 3600);
         c.raidChatterEnabled = sConfig.GetBoolDefault("AzerothVoices.RaidChatter.Enable", true);
-        c.groupChatterScanSeconds = Positive("AzerothVoices.GroupChatter.ScanSeconds", 180, 5);
+        c.groupChatterScanSeconds = Positive("AzerothVoices.GroupChatter.ScanSeconds", 300, 5);
         c.groupCategoryWeights = ParseCategoryWeights(sConfig.GetStringDefault(
             "AzerothVoices.GroupChatter.CategoryWeights", "entertainment:25,toxic:15,reallife:20,tactical:20,lore:10,questions:10"));
-        c.groupConversationChance = Percent("AzerothVoices.GroupChatter.ConversationChance", 40);
-        c.groupConversationMaximumLines = Bounded("AzerothVoices.GroupChatter.ConversationMaximumLines", 4, 1, 10);
-        c.groupConversationMaximumParticipants = Bounded("AzerothVoices.GroupChatter.ConversationMaximumParticipants", 2, 1, 10);
+        c.groupConversationChance = Percent("AzerothVoices.GroupChatter.ConversationChance", 15);
+        c.groupConversationMaximumLines = Bounded("AzerothVoices.GroupChatter.ConversationMaximumLines", 3, 1, 10);
+        c.groupConversationMaximumParticipants = Bounded("AzerothVoices.GroupChatter.ConversationMaximumParticipants", 3, 1, 10);
         c.groupConversationMaximumReplyTurns = Bounded("AzerothVoices.GroupChatter.ConversationMaximumReplyTurns", 2, 1, 10);
         c.groupConversationTurnGapSeconds = Bounded("AzerothVoices.GroupChatter.ConversationTurnGapSeconds", 8, 1, 60);
         c.groupConversationReplyWindowSeconds = Bounded("AzerothVoices.GroupChatter.ConversationReplyWindowSeconds", 30, 5, 300);
@@ -743,14 +743,14 @@ namespace AzerothVoices
         c.groupKillChance = Percent("AzerothVoices.GroupChatter.KillChance", 2);
         c.groupKillCooldownSeconds = Positive("AzerothVoices.GroupChatter.KillCooldownSeconds", 600);
         c.groupLootUncommonChance = Percent("AzerothVoices.GroupChatter.LootChanceGreen", 0);
-        c.groupLootRareChance = Percent("AzerothVoices.GroupChatter.LootChanceBlue", 10);
-        c.groupLootEpicChance = Percent("AzerothVoices.GroupChatter.LootChancePurple", 30);
+        c.groupLootRareChance = Percent("AzerothVoices.GroupChatter.LootChanceBlue", 5);
+        c.groupLootEpicChance = Percent("AzerothVoices.GroupChatter.LootChancePurple", 20);
         c.groupLootLegendaryChance = Percent("AzerothVoices.GroupChatter.LootChanceOrange", 100);
-        c.groupLootCooldownSeconds = Positive("AzerothVoices.GroupChatter.LootCooldownSeconds", 120);
-        c.groupQuestAcceptChance = Percent("AzerothVoices.GroupChatter.QuestAcceptChance", 25);
+        c.groupLootCooldownSeconds = Positive("AzerothVoices.GroupChatter.LootCooldownSeconds", 600);
+        c.groupQuestAcceptChance = Percent("AzerothVoices.GroupChatter.QuestAcceptChance", 10);
         c.groupQuestObjectiveChance = Percent("AzerothVoices.GroupChatter.QuestObjectiveChance", 5);
         c.groupQuestObjectiveDebounceSeconds = Positive("AzerothVoices.GroupChatter.QuestObjectiveDebounceSeconds", 300);
-        c.groupQuestCompleteChance = Percent("AzerothVoices.GroupChatter.QuestCompleteChance", 25);
+        c.groupQuestCompleteChance = Percent("AzerothVoices.GroupChatter.QuestCompleteChance", 20);
         c.groupQuestCooldownSeconds = Positive("AzerothVoices.GroupChatter.QuestCooldownSeconds", 300);
         c.groupSpellCastChance = Percent("AzerothVoices.GroupChatter.SpellCastChance", 1);
         c.groupSpellCastCooldownSeconds = Positive("AzerothVoices.GroupChatter.SpellCastCooldownSeconds", 600);
@@ -766,8 +766,8 @@ namespace AzerothVoices
         c.groupBotQuestionChance = Percent("AzerothVoices.GroupChatter.BotQuestionChance", 1);
         c.groupBotQuestionScanSeconds = Positive("AzerothVoices.GroupChatter.BotQuestionScanSeconds", 300, 5);
         c.groupBotQuestionCooldownSeconds = Positive("AzerothVoices.GroupChatter.BotQuestionCooldownSeconds", 600);
-        c.groupPlayerFollowupChance = Percent("AzerothVoices.GroupChatter.PlayerFollowupChance", 10);
-        c.groupPlayerFollowupCooldownSeconds = Positive("AzerothVoices.GroupChatter.PlayerFollowupCooldownSeconds", 120);
+        c.groupPlayerFollowupChance = Percent("AzerothVoices.GroupChatter.PlayerFollowupChance", 25);
+        c.groupPlayerFollowupCooldownSeconds = Positive("AzerothVoices.GroupChatter.PlayerFollowupCooldownSeconds", 60);
         c.groupZoneChangeChance = Percent("AzerothVoices.GroupChatter.ZoneChangeChance", 15);
         c.groupZoneChangeCooldownSeconds = Positive("AzerothVoices.GroupChatter.ZoneChangeCooldownSeconds", 300);
         c.groupIdleChance = Percent("AzerothVoices.GroupChatter.IdleChance", 2);
@@ -787,7 +787,7 @@ namespace AzerothVoices
         c.partyGateContextualMinGapSeconds = Positive("AzerothVoices.PartyGate.ContextualMinGapSeconds", 25, 0);
         c.partyGateResponsiveMinGapSeconds = Positive("AzerothVoices.PartyGate.ResponsiveMinGapSeconds", 4, 0);
         c.partyGateUrgentMinGapSeconds = Positive("AzerothVoices.PartyGate.UrgentMinGapSeconds", 0, 0);
-        c.partyGatePreLLMDeferThresholdSeconds = Positive("AzerothVoices.PartyGate.PreLLMDeferThresholdSeconds", 4, 0);
+        c.partyGatePreLLMDeferThresholdSeconds = Positive("AzerothVoices.PartyGate.PreLLMDeferThresholdSeconds", 5, 0);
         c.partyGateMaxFillerDelaySeconds = Bounded("AzerothVoices.PartyGate.MaxFillerDelaySeconds", 45, 1, 600);
         c.partyGateDebugLog = sConfig.GetBoolDefault("AzerothVoices.PartyGate.DebugLog", false);
 
@@ -801,31 +801,31 @@ namespace AzerothVoices
         c.guildChatterScanSeconds = Positive("AzerothVoices.GuildChatter.ScanSeconds", 60, 5);
         c.guildAmbientChance = Percent("AzerothVoices.GuildChatter.AmbientChance", 5);
         c.guildAmbientCooldownSeconds = Positive("AzerothVoices.GuildChatter.AmbientCooldownSeconds", 900);
-        c.guildConversationChance = Percent("AzerothVoices.GuildChatter.ConversationChance", 60);
-        c.guildMaximumLines = Bounded("AzerothVoices.GuildChatter.MaximumLines", 4, 1, 10);
-        c.guildMaximumParticipants = Bounded("AzerothVoices.GuildChatter.MaximumParticipants", 2, 1, 10);
+        c.guildConversationChance = Percent("AzerothVoices.GuildChatter.ConversationChance", 25);
+        c.guildMaximumLines = Bounded("AzerothVoices.GuildChatter.MaximumLines", 3, 1, 10);
+        c.guildMaximumParticipants = Bounded("AzerothVoices.GuildChatter.MaximumParticipants", 3, 1, 10);
         c.guildZoneNameChance = Percent("AzerothVoices.GuildChatter.ZoneNameChance", 15);
         c.guildParticipantReferenceChance = Percent("AzerothVoices.GuildChatter.ParticipantReferenceChance", 20);
         c.guildHistoryContextChance = Percent("AzerothVoices.GuildChatter.HistoryContextChance", 25);
         c.guildRecentSpeakerSuppressionSeconds = Positive("AzerothVoices.GuildChatter.RecentSpeakerSuppressionSeconds", 30);
         c.guildReplyDebounceSeconds = Bounded("AzerothVoices.GuildChatter.ReplyDebounceSeconds", 5, 0, 60);
         c.guildLoginGreetingEnabled = sConfig.GetBoolDefault("AzerothVoices.GuildChatter.LoginGreeting.Enable", true);
-        c.guildLoginGreetingChance = Percent("AzerothVoices.GuildChatter.LoginGreeting.Chance", 35);
+        c.guildLoginGreetingChance = Percent("AzerothVoices.GuildChatter.LoginGreeting.Chance", 50);
         c.guildLoginGreetingCooldownSeconds = Positive("AzerothVoices.GuildChatter.LoginGreeting.CooldownSeconds", 1800);
 
         // Guild player-driven conversation controls
         c.guildPlayerRepliesEnabled = sConfig.GetBoolDefault("AzerothVoices.GuildChatter.PlayerReplies.Enable", true);
-        int32 const guildDebounceVal = sConfig.GetIntDefault("AzerothVoices.GuildChatter.PlayerReplies.DebounceSeconds", -1);
+        int32 const guildDebounceVal = sConfig.GetIntDefault("AzerothVoices.GuildChatter.PlayerReplies.DebounceSeconds", 5);
         if (guildDebounceVal >= 0)
             c.guildPlayerRepliesDebounceSeconds = static_cast<uint32_t>(std::min<int32>(60, guildDebounceVal));
         else
             c.guildPlayerRepliesDebounceSeconds = c.guildReplyDebounceSeconds;
         c.guildPlayerRepliesIdleSuppressionSeconds = Bounded("AzerothVoices.GuildChatter.PlayerReplies.IdleSuppressionSeconds", 90, 0, 3600);
         c.guildPlayerRepliesMaxCandidates = Bounded("AzerothVoices.GuildChatter.PlayerReplies.MaxCandidates", 12, 1, 100);
-        c.guildPlayerRepliesMultiReplyChance = Percent("AzerothVoices.GuildChatter.PlayerReplies.MultiReplyChance", 20);
+        c.guildPlayerRepliesMultiReplyChance = Percent("AzerothVoices.GuildChatter.PlayerReplies.MultiReplyChance", 35);
         c.guildPlayerRepliesMultiAddressedBonus = Percent("AzerothVoices.GuildChatter.PlayerReplies.MultiAddressedBonus", 50);
         c.guildPlayerRepliesConversationChance = Percent("AzerothVoices.GuildChatter.PlayerReplies.ConversationChance", 20);
-        c.guildPlayerRepliesMaxResponders = Bounded("AzerothVoices.GuildChatter.PlayerReplies.MaxResponders", 2, 1, 3);
+        c.guildPlayerRepliesMaxResponders = Bounded("AzerothVoices.GuildChatter.PlayerReplies.MaxResponders", 3, 1, 3);
         c.guildPlayerRepliesPlayerNameChance = Percent("AzerothVoices.GuildChatter.PlayerReplies.PlayerNameChance", 45);
         c.guildPlayerRepliesCallbackChance = Percent("AzerothVoices.GuildChatter.PlayerReplies.CallbackChance", 25);
         c.guildPlayerRepliesFollowupQuestionChance = Percent("AzerothVoices.GuildChatter.PlayerReplies.FollowupQuestionChance", 30);
@@ -843,8 +843,8 @@ namespace AzerothVoices
         c.guildLoginGreetingRetryIntervalSeconds = Bounded("AzerothVoices.GuildChatter.LoginGreeting.RetryIntervalSeconds", 5, 1, 60);
         c.guildLoginGreetingReadinessTimeoutSeconds = Bounded("AzerothVoices.GuildChatter.LoginGreeting.ReadinessTimeoutSeconds", 90, 5, 600);
         c.guildLoginGreetingMaxCandidates = Bounded("AzerothVoices.GuildChatter.LoginGreeting.MaxCandidates", 12, 1, 100);
-        c.guildLoginGreetingMultiReplyChance = Percent("AzerothVoices.GuildChatter.LoginGreeting.MultiReplyChance", 10);
-        c.guildLoginGreetingMaxResponders = Bounded("AzerothVoices.GuildChatter.LoginGreeting.MaxResponders", 2, 1, 3);
+        c.guildLoginGreetingMultiReplyChance = Percent("AzerothVoices.GuildChatter.LoginGreeting.MultiReplyChance", 20);
+        c.guildLoginGreetingMaxResponders = Bounded("AzerothVoices.GuildChatter.LoginGreeting.MaxResponders", 3, 1, 3);
         c.guildLoginGreetingPlayerNameChance = Percent("AzerothVoices.GuildChatter.LoginGreeting.PlayerNameChance", 60);
         c.guildLoginGreetingMaxCharacters = Bounded("AzerothVoices.GuildChatter.LoginGreeting.MaxCharacters", 100, 20, 500);
         c.guildPromptToneOnly = Bounded("AzerothVoices.Guild.PromptToneOnly", 1, 0, 1) != 0;
@@ -868,9 +868,9 @@ namespace AzerothVoices
         c.memoryDatabaseFlushBatchSize = Bounded("AzerothVoices.Memory.DatabaseFlushBatchSize", 50, 1, 1000);
 
         c.randomChatterEnabled = sConfig.GetBoolDefault("AzerothVoices.Random.Enable", true);
-        c.randomMinimumIntervalSeconds = Positive("AzerothVoices.Random.MinimumIntervalSeconds", 180, 5);
+        c.randomMinimumIntervalSeconds = Positive("AzerothVoices.Random.MinimumIntervalSeconds", 300, 5);
         c.randomMaximumIntervalSeconds = Positive("AzerothVoices.Random.MaximumIntervalSeconds", 600, c.randomMinimumIntervalSeconds);
-        c.randomFollowupChance = Percent("AzerothVoices.Random.FollowupChance", 8);
+        c.randomFollowupChance = Percent("AzerothVoices.Random.FollowupChance", 5);
         c.randomMaximumActors = Positive("AzerothVoices.Random.MaximumActors", 2, 1);
         c.randomScopes = Split(sConfig.GetStringDefault(
             "AzerothVoices.Random.Scopes", "world,say"), ',');
@@ -907,11 +907,11 @@ namespace AzerothVoices
         }
 
         c.generalChatPacingEnabled = sConfig.GetBoolDefault("AzerothVoices.GeneralChat.Pacing.Enable", true);
-        c.generalChatMinimumGapSeconds = Bounded("AzerothVoices.GeneralChat.MinimumGapSeconds", 60, 0, 86400);
+        c.generalChatMinimumGapSeconds = Bounded("AzerothVoices.GeneralChat.MinimumGapSeconds", 120, 0, 86400);
 
         c.generalChatterEnabled = sConfig.GetBoolDefault("AzerothVoices.General.Enable", true);
-        c.generalTriggerIntervalSeconds = Positive("AzerothVoices.General.TriggerIntervalSeconds", 30, 5);
-        c.generalTriggerChance = Percent("AzerothVoices.General.TriggerChance", 15);
+        c.generalTriggerIntervalSeconds = Positive("AzerothVoices.General.TriggerIntervalSeconds", 60, 5);
+        c.generalTriggerChance = Percent("AzerothVoices.General.TriggerChance", 10);
         c.generalCityMultiplier = Bounded("AzerothVoices.General.CityMultiplier", 2, 1, 10);
         c.generalConversationChance = Percent("AzerothVoices.General.ConversationChance", 70);
         c.generalConversationMaximumParticipants = Bounded("AzerothVoices.General.ConversationMaximumParticipants", 3, 2, 6);
@@ -941,19 +941,19 @@ namespace AzerothVoices
         c.eventChatterEnabled = sConfig.GetBoolDefault("AzerothVoices.Events.Enable", true);
         c.eventAllowNpcSay = sConfig.GetBoolDefault("AzerothVoices.Events.AllowNpcSay", true);
         c.eventMaximumSayNpcResponders = Positive("AzerothVoices.Events.MaximumSayNpcResponders", 1, 0);
-        c.eventResponderChance = Percent("AzerothVoices.Events.ResponderChance", 15);
-        c.eventSelfCommentChance = Percent("AzerothVoices.Events.SelfCommentChance", 5);
-        c.eventMaximumResponders = Positive("AzerothVoices.Events.MaximumResponders", 2, 1);
+        c.eventResponderChance = Percent("AzerothVoices.Events.ResponderChance", 8);
+        c.eventSelfCommentChance = Percent("AzerothVoices.Events.SelfCommentChance", 3);
+        c.eventMaximumResponders = Positive("AzerothVoices.Events.MaximumResponders", 1, 1);
         c.eventCooldownSeconds = Positive("AzerothVoices.Events.CooldownSeconds", 300);
         c.eventExcludeGuardsAndServices = sConfig.GetBoolDefault("AzerothVoices.Events.ExcludeGuardsAndServices", false);
         c.eventNpcCooldownSeconds = Positive("AzerothVoices.Events.NpcCooldownSeconds", 600, 0);
         c.eventChances = {
-            { "creature_defeated", Percent("AzerothVoices.Events.Chance.CreatureDefeated", 8) },
-            { "player_defeated", Percent("AzerothVoices.Events.Chance.PlayerDefeated", 40) },
-            { "died", Percent("AzerothVoices.Events.Chance.Died", 25) },
-            { "item_looted", Percent("AzerothVoices.Events.Chance.ItemLooted", 8) },
+            { "creature_defeated", Percent("AzerothVoices.Events.Chance.CreatureDefeated", 4) },
+            { "player_defeated", Percent("AzerothVoices.Events.Chance.PlayerDefeated", 25) },
+            { "died", Percent("AzerothVoices.Events.Chance.Died", 15) },
+            { "item_looted", Percent("AzerothVoices.Events.Chance.ItemLooted", 3) },
             { "quest_completed", Percent("AzerothVoices.Events.Chance.QuestCompleted", 25) },
-            { "spell_learned", Percent("AzerothVoices.Events.Chance.SpellLearned", 15) },
+            { "spell_learned", Percent("AzerothVoices.Events.Chance.SpellLearned", 8) },
             { "duel_requested", Percent("AzerothVoices.Events.Chance.DuelRequested", 25) },
             { "duel_started", Percent("AzerothVoices.Events.Chance.DuelStarted", 20) },
             { "duel_won", Percent("AzerothVoices.Events.Chance.DuelWon", 35) },
@@ -978,7 +978,7 @@ namespace AzerothVoices
         c.typingBaseDelayMilliseconds = Positive("AzerothVoices.Typing.BaseDelayMilliseconds", 0);
         c.typingDelayPerCharacterMilliseconds = Positive("AzerothVoices.Typing.DelayPerCharacterMilliseconds", 200);
         c.subtractGenerationTime = sConfig.GetBoolDefault("AzerothVoices.Typing.SubtractGenerationTime", true);
-        c.maximumReplyCharacters = Positive("AzerothVoices.Reply.MaximumCharacters", 80, 1);
+        c.maximumReplyCharacters = Positive("AzerothVoices.Reply.MaximumCharacters", 140, 1);
         c.maximumReplyLines = Positive("AzerothVoices.Reply.MaximumLines", 2, 1);
         c.sentenceAwareSplitting = sConfig.GetBoolDefault("AzerothVoices.Reply.SentenceAwareSplitting", true);
         c.questionSelfAnswerChance = Percent("AzerothVoices.Reply.QuestionSelfAnswerChance", 5);
@@ -999,8 +999,7 @@ namespace AzerothVoices
         c.historyDatabaseFlushBatchSize = Positive("AzerothVoices.History.DatabaseFlushBatchSize", 20, 1);
         c.historyHeaderTemplate = sConfig.GetStringDefault("AzerothVoices.History.HeaderTemplate",
             "Recent conversation with <sender name>, use it only as context:");
-        c.historyLineTemplate = sConfig.GetStringDefault("AzerothVoices.History.LineTemplate",
-            "<sender name>: <sender message>\n<bot name>: <bot reply>\n");
+        c.historyLineTemplate = sConfig.GetStringDefault("AzerothVoices.History.LineTemplate", "<sender name>: <sender message>\\n<bot name>: <bot reply>\\n");
         c.historyFooterTemplate = sConfig.GetStringDefault("AzerothVoices.History.FooterTemplate",
             "New message from <sender name>: <initial message>");
 
@@ -1066,14 +1065,14 @@ namespace AzerothVoices
         // Barrens World Chat conversation category configuration
         c.barrensEnabled = sConfig.GetBoolDefault("AzerothVoices.WorldChat.Barrens.Enable", true);
         c.barrensCheckIntervalSeconds = Bounded("AzerothVoices.WorldChat.Barrens.CheckIntervalSeconds", 60, 5, 3600);
-        c.barrensStartChance = Percent("AzerothVoices.WorldChat.Barrens.StartChance", 12);
-        c.barrensCooldownMinSeconds = Bounded("AzerothVoices.WorldChat.Barrens.CooldownMinSeconds", 900, 0, 86400);
-        c.barrensCooldownMaxSeconds = Bounded("AzerothVoices.WorldChat.Barrens.CooldownMaxSeconds", 1800, c.barrensCooldownMinSeconds, 86400);
+        c.barrensStartChance = Percent("AzerothVoices.WorldChat.Barrens.StartChance", 20);
+        c.barrensCooldownMinSeconds = Bounded("AzerothVoices.WorldChat.Barrens.CooldownMinSeconds", 600, 0, 86400);
+        c.barrensCooldownMaxSeconds = Bounded("AzerothVoices.WorldChat.Barrens.CooldownMaxSeconds", 1200, c.barrensCooldownMinSeconds, 86400);
         c.barrensFailureBackoffSeconds = Bounded("AzerothVoices.WorldChat.Barrens.FailureBackoffSeconds", 120, 5, 3600);
         c.barrensMinParticipants = Bounded("AzerothVoices.WorldChat.Barrens.MinParticipants", 3, 2, 8);
         c.barrensMaxParticipants = Bounded("AzerothVoices.WorldChat.Barrens.MaxParticipants", 5, c.barrensMinParticipants, 8);
         c.barrensMinMessages = Bounded("AzerothVoices.WorldChat.Barrens.MinMessages", 6, 2, 20);
-        c.barrensMaxMessages = Bounded("AzerothVoices.WorldChat.Barrens.MaxMessages", 10, c.barrensMinMessages, 20);
+        c.barrensMaxMessages = Bounded("AzerothVoices.WorldChat.Barrens.MaxMessages", 15, c.barrensMinMessages, 20);
         c.barrensReplyDelayMinSeconds = Bounded("AzerothVoices.WorldChat.Barrens.ReplyDelayMinSeconds", 5, 1, 120);
         c.barrensReplyDelayMaxSeconds = Bounded("AzerothVoices.WorldChat.Barrens.ReplyDelayMaxSeconds", 14, c.barrensReplyDelayMinSeconds, 120);
         c.barrensMaxDurationSeconds = Bounded("AzerothVoices.WorldChat.Barrens.MaxDurationSeconds", 240, 30, 1800);

@@ -35,7 +35,7 @@
 
 1. [Module ownership and diagnostics](#module-ownership-and-diagnostics) (5 settings)
 2. [Provider and HTTPS](#provider-and-https) (25 settings)
-3. [Worker pool, queue, limits, and cooldowns](#worker-pool-queue-limits-and-cooldowns) (13 settings)
+3. [Worker pool, queue, limits, and cooldowns](#worker-pool-queue-limits-and-cooldowns) (10 settings)
 4. [Shared prompts and PlayerBots-compatible prompt names](#shared-prompts-and-playerbots-compatible-prompt-names) (14 settings)
 5. [Persistent PlayerBot personalities](#persistent-playerbot-personalities) (22 settings)
 6. [PlayerBot-to-real-player sentiment](#playerbot-to-real-player-sentiment) (11 settings)
@@ -60,8 +60,9 @@
 23. [Azeroth Voices Companion addon and Chatter compatibility](#azeroth-voices-companion-addon-and-chatter-compatibility) (2 settings)
 24. [Shared secondary language](#24-shared-secondary-language) (5 settings)
 24B. [Stateful conversation threads, multi-addressed intent & gossip relay](#24b-stateful-conversation-threads-multi-addressed-intent--gossip-relay) (20 settings)
-25. [Emotes and conversation facing](#25-emotes-and-conversation-facing) (6 settings)
+25. [Emotes and conversation facing](#25-emotes-and-conversation-facing) (8 settings)
 25B. [Interactive 0-Token Emotes & Social Spread](#25b-interactive-0-token-emotes--social-spread) (7 settings)
+26A. [Voice proximity prompts and concurrent replies](#26a-voice-proximity-prompts-and-concurrent-replies)
 26. [Deployment recommendations](#deployment-recommendations)
 27. [LLM Call Lifecycle & Multi-Call Conversational Dynamics](#llm-call-lifecycle--multi-call-conversational-dynamics)
 28. [Maintenance and updates](#maintenance-and-updates)
@@ -125,15 +126,15 @@
 | [`AiPlayerbot.LLMApiEndpoint`](#aiplayerbotllmapiendpoint) | String (HTTP/HTTPS URL) | `https://api.openai.com/v1/chat/completions` | Full provider endpoint. Non-loopback plain HTTP requires an explicit `AzerothVoices.AllowedHttpHosts` entry. (URL; default OpenAI... |
 | [`AiPlayerbot.LLMApiKey`](#aiplayerbotllmapikey) | String (API Key or `env:VARIABLE`) | `env:OPENAI_API_KEY` | Supplies the Bearer API token. (Secret or env:VARIABLE; default env:OPENAI_... |
 | [`AzerothVoices.Model`](#azerothvoicesmodel) | String | `gpt-4o-mini` | Exact model identifier accepted by the selected endpoint. (String; default ... |
-| [`AiPlayerbot.LLMApiJson`](#aiplayerbotllmapijson) | String (Template with placeholders) | `# AzerothVoices.ParserMode` | Empty lets the module generate provider-safe JSON; a custom legacy template... |
+| [`AiPlayerbot.LLMApiJson`](#aiplayerbotllmapijson) | String (Template with placeholders) | *(empty)* | Empty lets the module generate provider-safe JSON; a custom legacy template... |
 | [`AzerothVoices.ParserMode`](#azerothvoicesparsermode) | Enum (`ProviderJson/LegacyRegex`) | `ProviderJson` | ProviderJson parses OpenAI chat/Responses, Gemini candidates, and Ollama JS... |
-| [`AzerothVoices.CACertFile`](#azerothvoicescacertfile) | String | `# AzerothVoices.AllowLocalHttp` | Empty uses system CAs; otherwise uses this custom CA bundle. (File path; de... |
+| [`AzerothVoices.CACertFile`](#azerothvoicescacertfile) | String | *(empty)* | Empty uses system CAs; otherwise uses this custom CA bundle. (File path; de... |
 | [`AzerothVoices.AllowLocalHttp`](#azerothvoicesallowlocalhttp) | Boolean (`0` or `1`) | `1` | Controls plain HTTP for loopback providers; non-loopback HTTP requires an explicit `AzerothVoices.AllowedHttpHosts` entry. (De... |
 | [`AzerothVoices.ConnectTimeoutSeconds`](#azerothvoicesconnecttimeoutseconds) | Integer (Seconds, minimum 1; default 10.) | `10` | TCP/TLS connection timeout. (Seconds, minimum 1; default 10.) |
 | [`AiPlayerbot.LLMGenerationTimeout`](#aiplayerbotllmgenerationtimeout) | Integer (Seconds, minimum 1; default 60.) | `60` | Provider read/write generation timeout. (Seconds, minimum 1; default 60.) |
 | [`AzerothVoices.MaxResponseBytes`](#azerothvoicesmaxresponsebytes) | Integer | `65536` | Rejects oversized HTTP responses. (Bytes, minimum 1024; default 65536) |
 | [`AzerothVoices.TokenRange.Mode`](#azerothvoicestokenrangemode) | Integer (`1` or `2`) | `2` | Controls whether dialogue requests use a fixed budget (1) or dynamic range (2). |
-| [`AzerothVoices.MinTokens`](#azerothvoicesmintokens) | Integer (Tokens, minimum 1; default 20) | `20` | Minimum token budget rolled per dialogue request when TokenRange.Mode = 2. |
+| [`AzerothVoices.MinTokens`](#azerothvoicesmintokens) | Integer (Tokens, minimum 1; default 30) | `30` | Minimum token budget rolled per dialogue request when TokenRange.Mode = 2. |
 | [`AzerothVoices.MaxTokens`](#azerothvoicesmaxtokens) | Integer (Tokens, minimum 1; default 100) | `100` | Maximum token budget rolled (or fixed ceiling in TokenRange.Mode = 1). |
 | [`AzerothVoices.AdaptiveLengthGuidance.Enable`](#azerothvoicesadaptivelengthguidanceenable) | Boolean (`0` or `1`) | `1` | Dynamically injects length guidance prompt and caps low-token lines to 1. |
 | [`AzerothVoices.AdaptiveLengthGuidance.Short`](#azerothvoicesadaptivelengthguidanceshort) | String | `Keep it very brief: one short, punchy sentence or quip.` | Length prompt directive for the lower third of the token span. |
@@ -145,7 +146,7 @@
 | [`AzerothVoices.Thinking.TokenReserve`](#azerothvoicesthinkingtokenreserve) | Integer (Tokens, 0-100000; default 1024.) | `1024` | Added to the active output-token field only when a Thinking control is actu... |
 | [`AzerothVoices.Thinking.AutoKinds`](#azerothvoicesthinkingautokinds) | String (Comma-separated list) | `PersonalityGeneration,EventChat` | Request purposes that Auto mode may control. PersonalityGeneration covers i... |
 | [`AzerothVoices.Temperature`](#azerothvoicestemperature) | Decimal (Decimal 0.0-2.0; default 0.8.) | `0.8` | Sampling randomness; invalid values are clamped. (Decimal 0.0-2.0; default ... |
-| [`AzerothVoices.TopP`](#azerothvoicestopp) | Decimal (Decimal 0.0-1.0; default 0.95.) | `0.95` | Nucleus sampling; invalid values are clamped. (Decimal 0.0-1.0; default 0.9... |
+| [`AzerothVoices.TopP`](#azerothvoicestopp) | Decimal (Decimal 0.0-1.0; default 0.95.) | `0.95` | Nucleus sampling; invalid values are clamped. (Decimal 0.0-1.0; default 0.95... |
 
 
 ### <a id="azerothvoicesprovidermode"></a>`AzerothVoices.ProviderMode`
@@ -242,9 +243,9 @@
 
 ### <a id="azerothvoicesmintokens"></a>`AzerothVoices.MinTokens`
 
-- **Data Type**: Integer (Tokens, minimum 1; default 20.)
-- **Default Value**: `20`
-- **Description**: Minimum token budget rolled per dialogue request when `TokenRange.Mode = 2`. (Tokens, minimum 1; default 20.)
+- **Data Type**: Integer (Tokens, minimum 1; default 30.)
+- **Default Value**: `30`
+- **Description**: Minimum token budget rolled per dialogue request when `TokenRange.Mode = 2`. (Tokens, minimum 1; default 30.)
 - **Operator Guidance & Impact**: Sets the floor for dynamic token rolls. Lower values (e.g. 15-20) produce punchy one-liners, snappy quips, and brief reactions. If set higher than `AzerothVoices.MaxTokens`, the values are safely swapped by the engine.
 
 ### <a id="azerothvoicesmaxtokens"></a>`AzerothVoices.MaxTokens`
@@ -353,12 +354,12 @@
 | [`AiPlayerbot.LLMMaxSimultaniousGenerations`](#aiplayerbotllmmaxsimultaniousgenerations) | Integer | `8` | Legacy misspelled fallback used only if WorkerThreads is absent. (1-32; def... |
 | [`AzerothVoices.QueueMaximum`](#azerothvoicesqueuemaximum) | Integer | `128` | Hard pending-queue memory bound. (Requests, minimum 1; default 128) |
 | [`AzerothVoices.HighPriorityReserve`](#azerothvoiceshighpriorityreserve) | Integer | `32` | Queue capacity reserved for direct/group replies. (0-QueueMaximum; default ... |
-| [`AzerothVoices.GlobalRequestsPerMinute`](#azerothvoicesglobalrequestsperminute) | Integer | `60` | Global budget shared by all workers. (Requests/minute, minimum 1; default 6... |
+| [`AzerothVoices.GlobalRequestsPerMinute`](#azerothvoicesglobalrequestsperminute) | Integer | `60` | Global budget shared by all workers. (Requests/minute, minimum 1; default 60... |
 | [`AzerothVoices.RequestTTLSeconds`](#azerothvoicesrequestttlseconds) | Integer (Seconds, minimum 1; default 90) | `90` | Drops queued requests that are no longer timely. (Seconds, minimum 1; defau... |
 | [`AzerothVoices.AmbientActorCooldownSeconds`](#azerothvoicesambientactorcooldownseconds) | Integer (Seconds, minimum 0; default 300) | `300` | Longer per-actor random-chatter cooldown. (Seconds, minimum 0; default 300) |
 | [`AzerothVoices.BotSpeakerCooldownSeconds`](#azerothvoicesbotspeakercooldownseconds) | Integer (Seconds) | `900` | Per-bot cooldown (seconds) for General channel speech. After a bot speaks i... |
 | [`AzerothVoices.RetryMaximum`](#azerothvoicesretrymaximum) | Integer | `1` | Retries transient connection, 429, and 5xx failures. (Retries, minimum 0; d... |
-| [`AzerothVoices.RetryBackoffMilliseconds`](#azerothvoicesretrybackoffmilliseconds) | Integer (Milliseconds, minimum 0; default 500) | `500` | Base increasing delay between retries. (Milliseconds, minimum 0; default 50... |
+| [`AzerothVoices.RetryBackoffMilliseconds`](#azerothvoicesretrybackoffmilliseconds) | Integer (Milliseconds, minimum 0; default 500) | `500` | Base increasing delay between retries. (Milliseconds, minimum 0; default 500... |
 
 
 ### <a id="azerothvoicesworkerthreads"></a>`AzerothVoices.WorkerThreads`
@@ -417,27 +418,6 @@
 - **Description**: Per-bot cooldown (seconds) for General channel speech. After a bot speaks in General, it cannot speak again until this cooldown expires. Spreads voices across different bots so the same one doesn't dominate. Does NOT affect party chat or event reactions. Default: 900 (15 minutes)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
-### <a id="azerothvoicesspeakercoalesceenable"></a>`AzerothVoices.SpeakerCoalesce.Enable`
-
-- **Data Type**: Boolean (`0` or `1`)
-- **Default Value**: `1`
-- **Description**: Enables merging rapid consecutive messages from a real human player into a single prompt for bots and NPCs. For example, typing "hi" followed by "ready for deadmines?" within the window is combined into "hi ready for deadmines?" before calling the LLM. Recommended: 1. (Boolean, default 900)
-- **Operator Guidance & Impact**: Keep enabled (`1`) for standard functionality. Set to `0` to completely bypass this feature and eliminate its processing overhead.
-
-### <a id="azerothvoicesspeakercoalescedelaymilliseconds"></a>`AzerothVoices.SpeakerCoalesce.DelayMilliseconds`
-
-- **Data Type**: Integer (Milliseconds, minimum 500, default 900)
-- **Default Value**: `2000`
-- **Description**: Time window in milliseconds to wait for additional follow-up lines from the player before dispatching the combined message to the LLM. (Milliseconds, minimum 500, default 900)
-- **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
-
-### <a id="azerothvoicesspeakercoalescemaxlines"></a>`AzerothVoices.SpeakerCoalesce.MaxLines`
-
-- **Data Type**: Integer
-- **Default Value**: `3`
-- **Description**: Maximum number of consecutive lines to merge before forcing dispatch. (Count, minimum 2, default 900)
-- **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
-
 ### <a id="azerothvoicesretrymaximum"></a>`AzerothVoices.RetryMaximum`
 
 - **Data Type**: Integer
@@ -461,16 +441,15 @@
 | [`AzerothVoices.GlobalMode`](#azerothvoicesglobalmode) | Enum (`Roleplay/Normal`) | `Normal` | Selects PlayerBot conversation style for PlayerBot-to-real-player and Playe... |
 | [`AzerothVoices.GlobalPrompt.Roleplay`](#azerothvoicesglobalpromptroleplay) | String | `You are a character living in the fantasy world of Azeroth. Speak naturally and in-character. Rules: 1. IMMERSIVE RP: Speak strictly in-world with lived experience. Never mention real life, computers, gaming, AI, or meta concepts. 2. NATURAL DIALOGUE: Keep speech concise, grounded, and believable; never narrate actions or stage directions. 3. IN-WORLD REALITY: Treat danger, zones, quests, and factions as authentic everyday life. 4. FORMAT: Return only spoken words. No names, quotes, or dialogue tags.` | System prompt selected by GlobalMode=Roleplay; it keeps PlayerBots and NPCs... |
 | [`AzerothVoices.GlobalPrompt.Normal`](#azerothvoicesglobalpromptnormal) | String | `You are a real human playing an online game. Rules: 1. NO ROLEPLAY: No fantasy talk, in-character acting, or abstract themes. 2. NO POETICS: No poetic, flowery, or theatrical phrasing. 3. CASUAL GAMER: Short, natural, grounded chat like an ordinary person playing; do not over-mention the game. 4. FORMAT: Return only the spoken text. No names or dialogue tags.` | System prompt selected by GlobalMode=Normal for PlayerBot-to-real-player an... |
-| [`AzerothVoices.GlobalPrompt`](#azerothvoicesglobalprompt) | String | `You create short, natural in-game dialogue for World of Warcraft. Stay in the game world. Never mention AI, prompts, policies, APIs, or being a narrator. Never prefix your response with your name or dialogue tags. Return only what the speaker says.` | Legacy compatibility fallback for GlobalPrompt.Roleplay when that key is ab... |
 | [`AiPlayerbot.LLMPrePrompt`](#aiplayerbotllmpreprompt) | String (Template with placeholders) | `You are <bot name>, a level <bot level> <bot race> <bot class> in <bot subzone>, <bot zone>. <bot personality block>` | Describes a PlayerBot before a normal response. (Text template.) |
 | [`AiPlayerbot.LLMPrompt`](#aiplayerbotllmprompt) | String (Template with placeholders) | `<sender name>: <initial message>` | Formats incoming chat for the provider using the actual incoming speaker na... |
-| [`AiPlayerbot.LLMPostPrompt`](#aiplayerbotllmpostprompt) | String (Template with placeholders) | `# AiPlayerbot.LLMRpgPrompt` | Optional response cue appended after incoming chat; empty by default becaus... |
+| [`AiPlayerbot.LLMPostPrompt`](#aiplayerbotllmpostprompt) | String (Template with placeholders) | *(empty)* | Optional response cue appended after incoming chat; empty by default becaus... |
 | [`AiPlayerbot.LLMRpgPrompt`](#aiplayerbotllmrpgprompt) | String (Template with placeholders) | `You are <bot name>, an NPC in <bot subzone>, <bot zone>. Reply briefly in character.` | Shared prompt for a nearby NPC speaker. (Text template.) |
 | [`AiPlayerbot.LLMContextLength`](#aiplayerbotllmcontextlength) | Integer (Characters, minimum 0; default 4096.) | `4096` | Caps the combined personality, live environment, current/older snapshots, h... |
 | [`AiPlayerbot.LLMGlobalContext`](#aiplayerbotllmglobalcontext) | Boolean (`0` or `1`) | `0` | 0 isolates history by speaker/scope; 1 shares actor-wide history. (Default ... |
 | [`AiPlayerbot.LLMResponseStartPattern`](#aiplayerbotllmresponsestartpattern) | String | `("content":\s*")` | LegacyRegex-only response start matcher. (ECMAScript regex.) |
-| [`AiPlayerbot.LLMResponseEndPattern`](#aiplayerbotllmresponseendpattern) | String | `("|\b(?!<sender name>\b)(\w+):)` | LegacyRegex-only response end matcher. (ECMAScript regex.) |
-| [`AiPlayerbot.LLMResponseDeletePattern`](#aiplayerbotllmresponsedeletepattern) | String | `(\\n|<sender name>:|\\[^ ]+)` | LegacyRegex-only unwanted-fragment remover. (ECMAScript regex.) |
+| [`AiPlayerbot.LLMResponseEndPattern`](#aiplayerbotllmresponseendpattern) | String | `("\|\b(?!<sender name>\b)(\w+):)` | LegacyRegex-only response end matcher. (ECMAScript regex.) |
+| [`AiPlayerbot.LLMResponseDeletePattern`](#aiplayerbotllmresponsedeletepattern) | String | `(\\n\|<sender name>:\|\\[^ ]+)` | LegacyRegex-only unwanted-fragment remover. (ECMAScript regex.) |
 | [`AiPlayerbot.LLMResponseSplitPattern`](#aiplayerbotllmresponsesplitpattern) | String | *(empty)* | Optional LegacyRegex multi-line split matcher. (ECMAScript regex; default empty) |
 | [`AiPlayerbot.LLMBlockedReplyChannels`](#aiplayerbotllmblockedreplychannels) | String (Comma-separated list) | *(empty)* | Blocks matching replies, ignoring case. (Comma-separated scope/channel names) |
 
@@ -486,7 +465,7 @@
 
 - **Data Type**: String
 - **Default Value**: `You are a character living in the fantasy world of Azeroth. Speak naturally and in-character. Rules: 1. IMMERSIVE RP: Speak strictly in-world with lived experience. Never mention real life, computers, gaming, AI, or meta concepts. 2. NATURAL DIALOGUE: Keep speech concise, grounded, and believable; never narrate actions or stage directions. 3. IN-WORLD REALITY: Treat danger, zones, quests, and factions as authentic everyday life. 4. FORMAT: Return only spoken words. No names, quotes, or dialogue tags.`
-- **Description**: System prompt selected by GlobalMode=Roleplay; it keeps PlayerBots and NPCs inside Azeroth and forbids real-world player/meta framing. The older AzerothVoices.GlobalPrompt key is used only as a compatibility fallback when this key is absent. (Text.)
+- **Description**: System prompt selected by GlobalMode=Roleplay; it keeps PlayerBots and NPCs inside Azeroth and forbids real-world player/meta framing. (Text.)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicesglobalpromptnormal"></a>`AzerothVoices.GlobalPrompt.Normal`
@@ -597,10 +576,10 @@
 | [`AzerothVoices.Personality.MaxTokens`](#azerothvoicespersonalitymaxtokens) | Integer (`0-2048`) | `120` | Hard output token limit sent to API for personality/backstory generation; default 120 tokens for compact, non-rambling output. |
 | [`AzerothVoices.Personality.MaxBackgroundChars`](#azerothvoicespersonalitymaxbackgroundchars) | Integer (`0-65535`) | `600` | Hard maximum character limit stored in DB and displayed in UI; default 600 chars to fit complete 3-4 sentence backstories without truncation. |
 | [`AzerothVoices.Personality.MaxPromptChars`](#azerothvoicespersonalitymaxpromptchars) | Integer (`0-2000`) | `900` | Bounds personality and background text inserted into each prompt; default 900 chars to ensure full persona context without ellipsis truncation. |
-| [`AzerothVoices.Personality.Prompt.Roleplay`](#azerothvoicespersonalitypromptroleplay) | String | `Write a simple, compact Vanilla/Turtle WoW backstory with plain facts only. State birthplace, straightforward occupation, and upbringing. Strictly do NOT use poetic, flowery, or dramatic language. Keep it compact with minimal details, and avoid tragic cliches. Return only backstory text.` | System guidance prompt used when generating backstories in Roleplay mode (BackgroundMode=0), strictly enforcing non-poetic plain facts. |
+| [`AzerothVoices.Personality.Prompt.Roleplay`](#azerothvoicespersonalitypromptroleplay) | String | `Write a simple, compact Vanilla/Turtle WoW backstory with plain facts only. State birthplace, straightforward occupation, and upbringing. Strictly do NOT use poetic, flowery, or dramatic language. Keep it compact with minimal details, and avoid tragic clichés. Return only backstory text.` | System guidance prompt used when generating backstories in Roleplay mode (BackgroundMode=0), strictly enforcing non-poetic plain facts. |
 | [`AzerothVoices.Personality.Prompt.Normal`](#azerothvoicespersonalitypromptnormal) | String | `Write a simple, compact real-world background with plain facts only: everyday job, hometown, and simple routine. Strictly do NOT use poetic, flowery, or dramatic language. Keep it compact with minimal details. Never mention WoW, gaming, or avatars. Return only backstory text.` | System guidance prompt used when generating backstories in Normal mode (BackgroundMode=1), strictly enforcing non-poetic plain real-world facts with zero WoW mentions. |
-| [`AzerothVoices.Personality.Prompt.Traits`](#azerothvoicespersonalityprompttraits) | String | `traits must be an array of exactly 3 distinct concise descriptors...` | System guidance prompt used when generating a bot's 3 personality traits. |
-| [`AzerothVoices.Personality.Prompt.Tone`](#azerothvoicespersonalityprompttone) | String | `tone must be a concise speaking-style description derived from the traits...` | System guidance prompt used when generating a bot's persistent speaking style. |
+| [`AzerothVoices.Personality.Prompt.Traits`](#azerothvoicespersonalityprompttraits) | String | `traits must be an array of exactly 3 distinct concise descriptors chosen freely so their combination feels specific, varied, and internally coherent. Avoid repetitive clichés like 'strategic', 'thoughtful', 'introverted', or 'mischievous'. Draw from a wide spectrum of quirks, flaws, temperaments, and social styles (such as toxic, elitist, troll, sarcastic, salty, memelord, shitposter, conspiracy theorist, hot-headed, boastful, deadpan, blunt, or reckless). Do not use a fixed checklist, and do not merely restate race or class.` | System guidance prompt used when generating a bot's 3 personality traits. |
+| [`AzerothVoices.Personality.Prompt.Tone`](#azerothvoicespersonalityprompttone) | String | `tone must be a concise speaking-style description derived from the traits. Avoid clichés like 'passion for storytelling' or 'thoughtful and articulate'. Focus on concrete vocal habits (e.g. blunt and dry, energetic fast-talker, deadpan sarcasm, gruff veteran brevity, cheerful banter, or hesitant caution).` | System guidance prompt used when generating a bot's persistent speaking style. |
 | [`AzerothVoices.Personality.Backstory.SuppressInAmbientAndEvents`](#azerothvoicespersonalitybackstorysuppressinambientandevents) | Boolean (`0` or `1`) | `1` | Suppresses injection of bot backstory context in ambient banter, event reactions, and bot question replies. Saves ~35-50% prompt tokens. |
 | [`AzerothVoices.Personality.Backstory.AllowInWhisper`](#azerothvoicespersonalitybackstoryallowinwhisper) | Boolean (`0` or `1`) | `1` | Controls whether bot backstory is included in private 1-on-1 whispers. Recommended enabled for rich dialogue. |
 | [`AzerothVoices.Personality.Backstory.AllowInSay`](#azerothvoicespersonalitybackstoryallowinsay) | Boolean (`0` or `1`) | `1` | Controls whether bot backstory is included in proximity /say and /yell chat prompts. |
@@ -696,7 +675,7 @@
 ### <a id="azerothvoicespersonalitypromptroleplay"></a>`AzerothVoices.Personality.Prompt.Roleplay`
 
 - **Data Type**: String
-- **Default Value**: `Write a simple, compact Vanilla/Turtle WoW backstory with plain facts only. State birthplace, straightforward occupation, and upbringing. Strictly do NOT use poetic, flowery, or dramatic language. Keep it compact with minimal details, and avoid tragic cliches. Return only backstory text.`
+- **Default Value**: `Write a simple, compact Vanilla/Turtle WoW backstory with plain facts only. State birthplace, straightforward occupation, and upbringing. Strictly do NOT use poetic, flowery, or dramatic language. Keep it compact with minimal details, and avoid tragic clichés. Return only backstory text.`
 - **Description**: Compact guidance prompt used when generating backstories in Roleplay mode (`BackgroundMode=0`). Instructs the model to create simple, lore-accurate Vanilla/Turtle WoW character biographies with plain facts and zero poetic or flowery language.
 - **Operator Guidance & Impact**: Compact token footprint keeping LLM system context dense, fast, and strictly factual.
 
@@ -917,7 +896,7 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 | [`AiPlayerbot.LLMBotToBotChatChance`](#aiplayerbotllmbottobotchatchance) | Percentage (`0` - `100`) | `10` | Global upper cap for PlayerBot-to-PlayerBot replies. Bot-to-bot whisper is ... |
 | [`AiPlayerbot.LLMRpgAIChatChance`](#aiplayerbotllmrpgaichatchance) | Percentage (`0` - `100`) | `30` | Upper cap for NPC reactions to PlayerBot Say and for generated follow-ups w... |
 | [`AzerothVoices.CommandBlacklist`](#azerothvoicescommandblacklist) | String (Comma-separated list) | `.,!,/,#,$,autogear,talents,summon,release,revive,attack,follow,stay,cast,quest,trainer,teleport,addon,DBM,Recount,Questie` | Messages beginning with any listed PlayerBots command or addon prefix are n... |
-| [`AzerothVoices.CommandIgnoreList`](#azerothvoicescommandignorelist) | String (Comma-separated list) | `# --------------------------------------------` | Additional list of ignored command tokens, strategy commands, or prefixes. ... |
+| [`AzerothVoices.CommandIgnoreList`](#azerothvoicescommandignorelist) | String (Comma-separated list) | *(empty)* | Additional list of ignored command tokens, strategy commands, or prefixes. ... |
 
 
 ### <a id="azerothvoicesreplieswhisper"></a>`AzerothVoices.Replies.Whisper`
@@ -1106,7 +1085,7 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 
 - **Data Type**: Percentage (`0` - `100`)
 - **Default Value**: `60`
-- **Description**: Score penalty applied to the bot that spoke last in party or raid chat when multiple bots are eligible and none was explicitly named, ensuring diverse cooperative replies. (Percentage, 0-100; default 40)
+- **Description**: Score penalty applied to the bot that spoke last in party or raid chat when multiple bots are eligible and none was explicitly named, ensuring diverse cooperative replies. (Percentage, 0-100; default 60)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicesplayerreplychancesay"></a>`AzerothVoices.PlayerReplyChance.Say`
@@ -1169,7 +1148,7 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 
 - **Data Type**: Percentage (`0` - `100`)
 - **Default Value**: `5`
-- **Description**: Bot response chance to another bot in party/raid. Bot-originated replies also require a real member in the party subgroup or raid. (Percentage; default 10)
+- **Description**: Bot response chance to another bot in party/raid. Bot-originated replies also require a real member in the party subgroup or raid. (Percentage; default 5)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesplayerreplychanceguild"></a>`AzerothVoices.PlayerReplyChance.Guild`
@@ -1210,7 +1189,7 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 ### <a id="azerothvoicescommandignorelist"></a>`AzerothVoices.CommandIgnoreList`
 
 - **Data Type**: String (Comma-separated list)
-- **Default Value**: `# --------------------------------------------`
+- **Default Value**: *(empty)*
 - **Description**: Additional list of ignored command tokens, strategy commands, or prefixes. (Comma-separated case-insensitive prefixes; default .,!,/,#,$,autogear,talents,summon,release,revive,attack,follow,stay,cast,quest,trainer,teleport,addon,DBM,Recount,Questie)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
@@ -1221,7 +1200,7 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 | Setting Name | Type / Range | Default | Summary |
 | :--- | :--- | :--- | :--- |
 | [`AzerothVoices.NPC.Enable`](#azerothvoicesnpcenable) | Boolean (`0` or `1`) | `1` | Allows eligible static NPCs to react to human or PlayerBot Say, to nearby e... |
-| [`AzerothVoices.NPC.Distance`](#azerothvoicesnpcdistance) | Decimal Yards (Decimal yards, minimum 1; default 10) | `10` | NPC candidate search radius around the local event subject, human/PlayerBot... |
+| [`AzerothVoices.NPC.Distance`](#azerothvoicesnpcdistance) | Decimal Yards (Decimal yards, minimum 1; default 25) | `25` | NPC candidate search radius around the local event subject, human/PlayerBot... |
 | [`AzerothVoices.NPC.AllowedTypes`](#azerothvoicesnpcallowedtypes) | String (Template with placeholders) | `2,3,4,5,6,7,9` | Creature types eligible for generated NPC speech. Defaults to Dragonkin, De... |
 | [`AzerothVoices.NPC.AllowNeutralAndHostile`](#azerothvoicesnpcallowneutralandhostile) | Boolean (`0` or `1`) | `1` | Allows both neutral and hostile NPC categories through the faction gate. Th... |
 | [`AzerothVoices.NPC.ReplyChance.Friendly`](#azerothvoicesnpcreplychancefriendly) | Percentage (`0` - `100`) | `100` | The three disposition chances below are an additional probability gate alon... |
@@ -1253,9 +1232,9 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 
 ### <a id="azerothvoicesnpcdistance"></a>`AzerothVoices.NPC.Distance`
 
-- **Data Type**: Decimal Yards (Decimal yards, minimum 1; default 10)
-- **Default Value**: `10`
-- **Description**: NPC candidate search radius around the local event subject, human/PlayerBot speaker, or random real-player anchor. It is also the maximum actor-to-actor distance for every generated follow-up pair containing an NPC. Both follow-up actors must share one real-human observer within SayDistance. (Decimal yards, minimum 1; default 10)
+- **Data Type**: Decimal Yards (Decimal yards, minimum 1; default 25)
+- **Default Value**: `25`
+- **Description**: NPC candidate search radius around the local event subject, human/PlayerBot speaker, or random real-player anchor. It is also the maximum actor-to-actor distance for every generated follow-up pair containing an NPC. Both follow-up actors must share one real-human observer within SayDistance. (Decimal yards, minimum 1; default 25)
 - **Operator Guidance & Impact**: Defines the spatial radius for candidate discovery and line-of-sight checks. Keep aligned with visible WoW client chat bubbles.
 
 ### <a id="azerothvoicesnpcallowedtypes"></a>`AzerothVoices.NPC.AllowedTypes`
@@ -1269,133 +1248,133 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 
 - **Data Type**: Boolean (`0` or `1`)
 - **Default Value**: `1`
-- **Description**: Allows both neutral and hostile NPC categories through the faction gate. This does not bypass AllowedTypes or the existing ownership, temporary-creature, audience, distance, or combat rules. (Default 2,3,4,5,6,7,9)
+- **Description**: Allows both neutral and hostile NPC categories through the faction gate. This does not bypass AllowedTypes or the existing ownership, temporary-creature, audience, distance, or combat rules. (Default 1)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicesnpcreplychancefriendly"></a>`AzerothVoices.NPC.ReplyChance.Friendly`
 
 - **Data Type**: Percentage (`0` - `100`)
 - **Default Value**: `100`
-- **Description**: The three disposition chances below are an additional probability gate alongside the direct-address, name-mention, overhear, event, random, and follow-up chances. They apply to those normal NPC-speaking paths and never bypass NPC safety, faction, distance, audience, or combat checks. The dedicated combat-start path uses its own chance below instead. Chance that an otherwise selected NPC friendly toward the current conversational counterpart speaks. (Percentage; default 2,3,4,5,6,7,9)
+- **Description**: The three disposition chances below are an additional probability gate alongside the direct-address, name-mention, overhear, event, random, and follow-up chances. They apply to those normal NPC-speaking paths and never bypass NPC safety, faction, distance, audience, or combat checks. The dedicated combat-start path uses its own chance below instead. Chance that an otherwise selected NPC friendly toward the current conversational counterpart speaks. (Percentage; default 100)
 - **Operator Guidance & Impact**: Set to `0` to disable this trigger entirely, or `100` for deterministic triggering every time the event conditions are satisfied.
 
 ### <a id="azerothvoicesnpcreplychanceneutral"></a>`AzerothVoices.NPC.ReplyChance.Neutral`
 
 - **Data Type**: Percentage (`0` - `100`)
 - **Default Value**: `50`
-- **Description**: Chance that an otherwise selected NPC neutral toward the current conversational counterpart speaks. (Percentage; default 2,3,4,5,6,7,9)
+- **Description**: Chance that an otherwise selected NPC neutral toward the current conversational counterpart speaks. (Percentage; default 50)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesnpcreplychancehostile"></a>`AzerothVoices.NPC.ReplyChance.Hostile`
 
 - **Data Type**: Percentage (`0` - `100`)
 - **Default Value**: `25`
-- **Description**: Chance that an otherwise selected NPC hostile or unfriendly toward the current conversational counterpart speaks. (Percentage; default 2,3,4,5,6,7,9)
+- **Description**: Chance that an otherwise selected NPC hostile or unfriendly toward the current conversational counterpart speaks. (Percentage; default 25)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesnpccombatstartenable"></a>`AzerothVoices.NPC.CombatStart.Enable`
 
 - **Data Type**: Boolean (`0` or `1`)
 - **Default Value**: `1`
-- **Description**: Enables one generated Say reaction from the exact creature a real player attacks when that attack opens a fresh combat. Attacking another creature while the player remains in the same combat never creates another combat-start reaction. Existing NPC safety/type/faction gates and DisableRepliesInCombat still apply. (Default 2,3,4,5,6,7,9)
+- **Description**: Enables one generated Say reaction from the exact creature a real player attacks when that attack opens a fresh combat. Attacking another creature while the player remains in the same combat never creates another combat-start reaction. Existing NPC safety/type/faction gates and DisableRepliesInCombat still apply. (Default 1)
 - **Operator Guidance & Impact**: Keep enabled (`1`) for standard functionality. Set to `0` to completely bypass this feature and eliminate its processing overhead.
 
 ### <a id="azerothvoicesnpccombatstartchance"></a>`AzerothVoices.NPC.CombatStart.Chance`
 
 - **Data Type**: Percentage (`0` - `100`)
 - **Default Value**: `30`
-- **Description**: Chance that the exact opening creature produces its one combat-start reaction. The roll happens once per fresh combat. (Percentage; default 2,3,4,5,6,7,9)
+- **Description**: Chance that the exact opening creature produces its one combat-start reaction. The roll happens once per fresh combat. (Percentage; default 30)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesnpccombatstartcooldownseconds"></a>`AzerothVoices.NPC.CombatStart.CooldownSeconds`
 
-- **Data Type**: Integer (Seconds, minimum 0; default 2,3,4,5,6,7,9)
+- **Data Type**: Integer (Seconds, minimum 0; default 60)
 - **Default Value**: `60`
-- **Description**: Minimum time between accepted combat-start creature reactions for the same real player; this is separate from the one-trigger-per-combat latch. (Seconds, minimum 0; default 2,3,4,5,6,7,9)
+- **Description**: Minimum time between accepted combat-start creature reactions for the same real player; this is separate from the one-trigger-per-combat latch. (Seconds, minimum 0; default 60)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
 ### <a id="azerothvoicesnpctargetedconversationbotcommentsenable"></a>`AzerothVoices.NPC.TargetedConversation.BotComments.Enable`
 
 - **Data Type**: Boolean (`0` or `1`)
 - **Default Value**: `1`
-- **Description**: Enables observer comments from nearby PlayerBots when a real player speaks to a targeted NPC. (Default 2,3,4,5,6,7,9)
+- **Description**: Enables observer comments from nearby PlayerBots when a real player speaks to a targeted NPC. (Default 1)
 - **Operator Guidance & Impact**: Keep enabled (`1`) for standard functionality. Set to `0` to completely bypass this feature and eliminate its processing overhead.
 
 ### <a id="azerothvoicesnpctargetedconversationbotcommentchance"></a>`AzerothVoices.NPC.TargetedConversation.BotCommentChance`
 
 - **Data Type**: Percentage (`0` - `100`)
 - **Default Value**: `15`
-- **Description**: Chance that nearby PlayerBots generate an observer comment when a real player speaks to a targeted NPC. (Percentage; default 2,3,4,5,6,7,9)
+- **Description**: Chance that nearby PlayerBots generate an observer comment when a real player speaks to a targeted NPC. (Percentage; default 15)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesnpctargetedconversationmaxbotcomments"></a>`AzerothVoices.NPC.TargetedConversation.MaxBotComments`
 
 - **Data Type**: Integer
 - **Default Value**: `1`
-- **Description**: Maximum number of PlayerBots allowed to make an observer comment per player-to-NPC interaction. (Integer 0-10; default 2,3,4,5,6,7,9)
+- **Description**: Maximum number of PlayerBots allowed to make an observer comment per player-to-NPC interaction. (Integer 0-10; default 1)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicesnpcmentionsuppressesdirectbotreply"></a>`AzerothVoices.NPC.MentionSuppressesDirectBotReply`
 
 - **Data Type**: Boolean (`0` or `1`)
 - **Default Value**: `1`
-- **Description**: Suppresses direct PlayerBot replies in /say when a real player mentions or speaks to an NPC. This prevents PlayerBots from answering questions intended for NPCs or impersonating vendors/questgivers. (Default 2,3,4,5,6,7,9)
+- **Description**: Suppresses direct PlayerBot replies in /say when a real player mentions or speaks to an NPC. This prevents PlayerBots from answering questions intended for NPCs or impersonating vendors/questgivers. (Default 1)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicesnpcmentionbotdirectreplychance"></a>`AzerothVoices.NPC.MentionBotDirectReplyChance`
 
 - **Data Type**: Percentage (`0` - `100`)
 - **Default Value**: `0`
-- **Description**: If direct PlayerBot replies are not completely suppressed when speaking to an NPC, this sets the chance (0-100%) that a bot is permitted to reply directly as addressee. (Percentage; default 2,3,4,5,6,7,9)
+- **Description**: If direct PlayerBot replies are not completely suppressed when speaking to an NPC, this sets the chance (0-100%) that a bot is permitted to reply directly as addressee. (Percentage; default 0)
 - **Operator Guidance & Impact**: Set to `0` to disable this trigger entirely, or `100` for deterministic triggering every time the event conditions are satisfied.
 
 ### <a id="azerothvoicesnpcreplyobserverenable"></a>`AzerothVoices.NPC.ReplyObserver.Enable`
 
 - **Data Type**: Boolean (`0` or `1`)
 - **Default Value**: `1`
-- **Description**: Enables observer comments from nearby PlayerBots when an NPC delivers a reply to a real player. Allows nearby bots to react in-character to what the NPC said. (Default 2,3,4,5,6,7,9)
+- **Description**: Enables observer comments from nearby PlayerBots when an NPC delivers a reply to a real player. Allows nearby bots to react in-character to what the NPC said. (Default 1)
 - **Operator Guidance & Impact**: Keep enabled (`1`) for standard functionality. Set to `0` to completely bypass this feature and eliminate its processing overhead.
 
 ### <a id="azerothvoicesnpcreplyobserverchance"></a>`AzerothVoices.NPC.ReplyObserver.Chance`
 
 - **Data Type**: Percentage (`0` - `100`)
 - **Default Value**: `25`
-- **Description**: Chance that nearby PlayerBots generate an observer reaction to the NPC's answer. (Percentage; default 2,3,4,5,6,7,9)
+- **Description**: Chance that nearby PlayerBots generate an observer reaction to the NPC's answer. (Percentage; default 25)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesnpcreplyobservercooldownseconds"></a>`AzerothVoices.NPC.ReplyObserver.CooldownSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 2,3,4,5,6,7,9)
+- **Data Type**: Integer (Seconds, 0-86400; default 30)
 - **Default Value**: `30`
-- **Description**: Cooldown between bot observer comments reacting to NPC interactions. (Seconds, 0-86400; default 2,3,4,5,6,7,9)
+- **Description**: Cooldown between bot observer comments reacting to NPC interactions. (Seconds, 0-86400; default 30)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
 ### <a id="azerothvoicestargetedbotobserverenable"></a>`AzerothVoices.TargetedBot.Observer.Enable`
 
 - **Data Type**: Boolean (`0` or `1`)
 - **Default Value**: `1`
-- **Description**: Enables observer commentary from companion PlayerBots when a real player speaks to or interacts with a targeted companion PlayerBot. Allows other party members to chime in or react. (Default 2,3,4,5,6,7,9)
+- **Description**: Enables observer commentary from companion PlayerBots when a real player speaks to or interacts with a targeted companion PlayerBot. Allows other party members to chime in or react. (Default 1)
 - **Operator Guidance & Impact**: Keep enabled (`1`) for lively party interactions where bots react to each other and player conversations. Set to `0` to disable companion bot side-commentary.
 
 ### <a id="azerothvoicestargetedbotcommentonplayerchance"></a>`AzerothVoices.TargetedBot.CommentOnPlayerChance`
 
 - **Data Type**: Percentage (`0` - `100`)
 - **Default Value**: `70`
-- **Description**: Chance that an untargeted companion PlayerBot comments on what the real player said to the targeted bot. (Percentage, 0-100; default 2,3,4,5,6,7,9)
+- **Description**: Chance that an untargeted companion PlayerBot comments on what the real player said to the targeted bot. (Percentage, 0-100; default 70)
 - **Operator Guidance & Impact**: Sets the probability for an untargeted party bot to chime in immediately on the player's message directed at another bot. Adjust downwards to keep discussions strictly one-on-one.
 
 ### <a id="azerothvoicestargetedbotcommentonreplychance"></a>`AzerothVoices.TargetedBot.CommentOnReplyChance`
 
 - **Data Type**: Percentage (`0` - `100`)
 - **Default Value**: `30`
-- **Description**: Chance that an untargeted companion PlayerBot reacts to the reply delivered by the targeted bot. (Percentage, 0-100; default 2,3,4,5,6,7,9)
+- **Description**: Chance that an untargeted companion PlayerBot reacts to the reply delivered by the targeted bot. (Percentage, 0-100; default 30)
 - **Operator Guidance & Impact**: Sets the probability for an untargeted bot to react after the targeted bot has finished answering the player. Creates natural multi-turn bot banter.
 
 ### <a id="azerothvoicestargetedbotobservercooldownseconds"></a>`AzerothVoices.TargetedBot.ObserverCooldownSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 2,3,4,5,6,7,9)
+- **Data Type**: Integer (Seconds, 0-86400; default 30)
 - **Default Value**: `30`
-- **Description**: Cooldown between companion bot observer comments reacting to targeted bot interactions. (Seconds, 0-86400; default 2,3,4,5,6,7,9)
+- **Description**: Cooldown between companion bot observer comments reacting to targeted bot interactions. (Seconds, 0-86400; default 30)
 - **Operator Guidance & Impact**: Prevents companion bots from spamming commentary on every single exchange. Setting to `0` removes the per-bot observer cooldown.
 
 ---
@@ -1410,8 +1389,8 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 | [`AzerothVoices.Proximity.OutdoorChance`](#azerothvoicesproximityoutdoorchance) | Percentage (`0` - `100`) | `20` | Trigger chance per outdoor scan, before zone fatigue. |
 | [`AzerothVoices.Proximity.InstanceChance`](#azerothvoicesproximityinstancechance) | Percentage (`0` - `100`) | `35` | Trigger chance per dungeon/raid scan, before zone fatigue. |
 | [`AzerothVoices.Proximity.IncludeInstances`](#azerothvoicesproximityincludeinstances) | Boolean (`0` or `1`) | `1` | Includes dungeons and raids in proximity chatter evaluations. |
-| [`AzerothVoices.Proximity.PlayerDistance`](#azerothvoicesproximityplayerdistance) | Float (Yards, > 0.0) | `10.0` | Maximum distance from anchor player to primary NPC to trigger proximity chat. |
-| [`AzerothVoices.Proximity.InterNpcDistance`](#azerothvoicesproximityinternpcdistance) | Float (Yards, > 0.0) | `10.0` | Maximum distance between NPCs for multi-NPC dialogue. |
+| [`AzerothVoices.Proximity.PlayerDistance`](#azerothvoicesproximityplayerdistance) | Float (Yards, > 0.0) | `25.0` | Maximum distance from anchor player to primary NPC to trigger proximity chat. |
+| [`AzerothVoices.Proximity.InterNpcDistance`](#azerothvoicesproximityinternpcdistance) | Float (Yards, > 0.0) | `25.0` | Maximum distance between NPCs for multi-NPC dialogue. |
 | [`AzerothVoices.Proximity.Pacing.Enable`](#azerothvoicesproximitypacingenable) | Boolean (`0` or `1`) | `1` | Enables per-area timeline pacing for proximity conversations. |
 | [`AzerothVoices.Proximity.Pacing.MinimumGapSeconds`](#azerothvoicesproximitypacingminimumgapseconds) | Integer (Seconds, 0-3600) | `45` | Minimum quiet gap between consecutive proximity scenes in the same zone/area. |
 | [`AzerothVoices.Proximity.Pacing.ReplyDelayMinSeconds`](#azerothvoicesproximitypacingreplydelayminseconds) | Integer (Seconds, 0-60) | `4` | Minimum randomized delay before the next NPC turn delivers. |
@@ -1427,9 +1406,9 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 | [`AzerothVoices.Proximity.TurnGapSeconds`](#azerothvoicesproximityturngapseconds) | Integer (Seconds, 0-600) | `3` | Minimum gap between delivered lines of one conversation. |
 | [`AzerothVoices.Proximity.ReplyWindowSeconds`](#azerothvoicesproximityreplywindowseconds) | Integer (Seconds, 1-600) | `30` | Window in which a conversation may continue after its first line. |
 | [`AzerothVoices.Proximity.MaximumReplyTurns`](#azerothvoicesproximitymaximumreplyturns) | Integer (Turns, 1-20) | `5` | Generated reply turns allowed inside one scene. |
-| [`AzerothVoices.Proximity.Speaker.AllowEntries`](#azerothvoicesproximityspeakerallowentries) | String (Comma-separated) | *empty* | Creature entries allowed to speak in proximity scenes. |
-| [`AzerothVoices.Proximity.Speaker.DenyEntries`](#azerothvoicesproximityspeakerdenyentries) | String (Comma-separated) | *empty* | Creature entries that may never speak in proximity scenes. |
-| [`AzerothVoices.Proximity.Speaker.AllowNonHumanoidEntries`](#azerothvoicesproximityspeakerallownonhumanoidentries) | String (Comma-separated) | *empty* | Non-humanoid creature entries explicitly allowed to speak. |
+| [`AzerothVoices.Proximity.Speaker.AllowEntries`](#azerothvoicesproximityspeakerallowentries) | String (Comma-separated) | *(empty)* | Creature entries allowed to speak in proximity scenes. |
+| [`AzerothVoices.Proximity.Speaker.DenyEntries`](#azerothvoicesproximityspeakerdenyentries) | String (Comma-separated) | *(empty)* | Creature entries that may never speak in proximity scenes. |
+| [`AzerothVoices.Proximity.Speaker.AllowNonHumanoidEntries`](#azerothvoicesproximityspeakerallownonhumanoidentries) | String (Comma-separated) | *(empty)* | Non-humanoid creature entries explicitly allowed to speak. |
 
 
 ### <a id="azerothvoicesproximityenable"></a>`AzerothVoices.Proximity.Enable`
@@ -1477,16 +1456,16 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 ### <a id="azerothvoicesproximityplayerdistance"></a>`AzerothVoices.Proximity.PlayerDistance`
 
 - **Data Type**: Float (Yards, > 0.0)
-- **Default Value**: `10.0`
+- **Default Value**: `25.0`
 - **Description**: Maximum distance in yards from the anchor player to the primary NPC to trigger proximity chat.
-- **Operator Guidance & Impact**: Enforces the strict 10-yard proximity radius so NPCs only speak when players are truly close.
+- **Operator Guidance & Impact**: Uses a 25-yard proximity radius by default so NPCs speak as players approach (lower to `10.0` for stricter proximity).
 
 ### <a id="azerothvoicesproximityinternpcdistance"></a>`AzerothVoices.Proximity.InterNpcDistance`
 
 - **Data Type**: Float (Yards, > 0.0)
-- **Default Value**: `10.0`
+- **Default Value**: `25.0`
 - **Description**: Maximum distance in yards between NPC 1 and NPC 2 for multi-NPC dialogue.
-- **Operator Guidance & Impact**: Ensures speaking NPCs are clustered together naturally within 10 yards of each other with mutual line-of-sight.
+- **Operator Guidance & Impact**: Allows speaking NPCs within 25 yards of each other with mutual line-of-sight by default (lower to `10.0` for tighter clustering).
 
 ### <a id="azerothvoicesproximitypacingenable"></a>`AzerothVoices.Proximity.Pacing.Enable`
 
@@ -1596,23 +1575,30 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 ### <a id="azerothvoicesproximityspeakerallowentries"></a>`AzerothVoices.Proximity.Speaker.AllowEntries`
 
 - **Data Type**: String (Comma-separated creature entries)
-- **Default Value**: *empty*
+- **Default Value**: *(empty)*
 - **Description**: Creature entries allowed to speak in proximity scenes; empty means no entry restriction.
 - **Operator Guidance & Impact**: Optional whitelist.
 
 ### <a id="azerothvoicesproximityspeakerdenyentries"></a>`AzerothVoices.Proximity.Speaker.DenyEntries`
 
 - **Data Type**: String (Comma-separated creature entries)
-- **Default Value**: *empty*
+- **Default Value**: *(empty)*
 - **Description**: Creature entries that may never speak in proximity scenes, whatever else qualifies them.
 - **Operator Guidance & Impact**: Use to silence specific problematic NPCs.
 
 ### <a id="azerothvoicesproximityspeakerallownonhumanoidentries"></a>`AzerothVoices.Proximity.Speaker.AllowNonHumanoidEntries`
 
 - **Data Type**: String (Comma-separated creature entries)
-- **Default Value**: *empty*
+- **Default Value**: *(empty)*
 - **Description**: Non-humanoid creature entries explicitly allowed to speak; humanoids never need to be listed.
 - **Operator Guidance & Impact**: Whitelist non-humanoids (e.g. talking beasts or spirits).
+
+### <a id="azerothvoicesproximityexcludeguardsandservices"></a>`AzerothVoices.Proximity.ExcludeGuardsAndServices`
+
+- **Data Type**: Boolean (`0` or `1`)
+- **Default Value**: `0`
+- **Description**: Excludes guards, vendors, quest-givers, innkeepers, armorers, gossips, and service NPCs from proximity ambient dialogue. When `0`, all NPCs including guards and service providers can speak and hold ambient conversations.
+- **Operator Guidance & Impact**: Set to `1` if guards or vendors should stay silent in proximity chatter.
 
 ---
 
@@ -1636,8 +1622,8 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 | [`AzerothVoices.BossDialogue.MinimumWords`](#azerothvoicesbossdialogueminimumwords) | Integer (Words, 1-100; default 5) | `5` | Lower word bound for an automatically generated boss line. (Words, 1-100; d... |
 | [`AzerothVoices.BossDialogue.MaximumWords`](#azerothvoicesbossdialoguemaximumwords) | Integer (Words, 1-200; default 22) | `22` | Upper word bound; a longer line is cut back to a word boundary and then rej... |
 | [`AzerothVoices.BossDialogue.MaximumCharacters`](#azerothvoicesbossdialoguemaximumcharacters) | Integer (Characters, 20-1000; default 140) | `140` | Hard character cap for one boss yell. (Characters, 20-1000; default 140) |
-| [`AzerothVoices.BossDialogue.AllowEntries`](#azerothvoicesbossdialogueallowentries) | String (Comma-separated list) | `# AzerothVoices.BossDialogue.DenyEntries` | Extra creature entries treated as bosses; empty means registry and fallback... |
-| [`AzerothVoices.BossDialogue.DenyEntries`](#azerothvoicesbossdialoguedenyentries) | String (Comma-separated list) | `# --------------------------------------------` | Creature entries never treated as bosses; the denylist wins over registry, ... |
+| [`AzerothVoices.BossDialogue.AllowEntries`](#azerothvoicesbossdialogueallowentries) | String (Comma-separated list) | *(empty)* | Extra creature entries treated as bosses; empty means registry and fallback... |
+| [`AzerothVoices.BossDialogue.DenyEntries`](#azerothvoicesbossdialoguedenyentries) | String (Comma-separated list) | *(empty)* | Creature entries never treated as bosses; the denylist wins over registry, ... |
 
 
 ### <a id="azerothvoicesbossdialogueenable"></a>`AzerothVoices.BossDialogue.Enable`
@@ -1755,14 +1741,14 @@ rows older than 90 days are removed by the existing hourly database cleanup.
 ### <a id="azerothvoicesbossdialogueallowentries"></a>`AzerothVoices.BossDialogue.AllowEntries`
 
 - **Data Type**: String (Comma-separated list)
-- **Default Value**: `# AzerothVoices.BossDialogue.DenyEntries`
+- **Default Value**: *(empty)*
 - **Description**: Extra creature entries treated as bosses; empty means registry and fallbacks only. (Comma-separated creature entries; default # AzerothVoices.BossDialogue.DenyEntries)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicesbossdialoguedenyentries"></a>`AzerothVoices.BossDialogue.DenyEntries`
 
 - **Data Type**: String (Comma-separated list)
-- **Default Value**: `# --------------------------------------------`
+- **Default Value**: *(empty)*
 - **Description**: Creature entries never treated as bosses; the denylist wins over registry, allow-list, and both fallbacks. (Comma-separated creature entries; default # AzerothVoices.BossDialogue.DenyEntries)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
@@ -1785,7 +1771,7 @@ conservative defaults below; raise only the ones you want.
 | [`AzerothVoices.GroupChatter.IdleCooldownSeconds`](#azerothvoicesgroupchatteridlecooldownseconds) | Integer (Seconds, 0-86400; default 600) | `600` | Cooldown after an idle remark. (Seconds, 0-86400; default 600) |
 | [`AzerothVoices.GroupChatter.DungeonEntryChance`](#azerothvoicesgroupchatterdungeonentrychance) | Percentage (`0` - `100`) | `60` | Chance the group comments when a real player enters a dungeon or raid. (Per... |
 | [`AzerothVoices.GroupChatter.DungeonEntryCooldownSeconds`](#azerothvoicesgroupchatterdungeonentrycooldownseconds) | Integer (Seconds, 0-86400; default 300) | `300` | Cooldown after a dungeon-entry line. (Seconds, 0-86400; default 300) |
-| [`AzerothVoices.GroupChatter.ZoneChangeChance`](#azerothvoicesgroupchatterzonechangechance) | Percentage (`0` - `100`) | `15` | Chance the group comments on an outdoor zone change. (Percentage; default 1... |
+| [`AzerothVoices.GroupChatter.ZoneChangeChance`](#azerothvoicesgroupchatterzonechangechance) | Percentage (`0` - `100`) | `15` | Chance the group comments on an outdoor zone change. (Percentage; default 15... |
 | [`AzerothVoices.GroupChatter.ZoneChangeCooldownSeconds`](#azerothvoicesgroupchatterzonechangecooldownseconds) | Integer (Seconds, 0-86400; default 300) | `300` | Cooldown after a zone-change line. (Seconds, 0-86400; default 300) |
 | [`AzerothVoices.GroupChatter.KillChance`](#azerothvoicesgroupchatterkillchance) | Percentage (`0` - `100`) | `2` | Chance the group reacts to an ordinary creature kill. (Percentage; default ... |
 | [`AzerothVoices.GroupChatter.KillCooldownSeconds`](#azerothvoicesgroupchatterkillcooldownseconds) | Integer (Seconds, 0-86400; default 600) | `600` | Cooldown after a trash-kill line. (Seconds, 0-86400; default 600) |
@@ -1802,7 +1788,7 @@ conservative defaults below; raise only the ones you want.
 | [`AzerothVoices.GroupChatter.ResurrectChance`](#azerothvoicesgroupchatterresurrectchance) | Percentage (`0` - `100`) | `50` | Chance the group welcomes a member back after an observed resurrection. (Pe... |
 | [`AzerothVoices.GroupChatter.ResurrectCooldownSeconds`](#azerothvoicesgroupchatterresurrectcooldownseconds) | Integer (Seconds, 0-86400; default 120) | `120` | Cooldown after a resurrect line. (Seconds, 0-86400; default 120) |
 | [`AzerothVoices.GroupChatter.LootChanceGreen`](#azerothvoicesgroupchatterlootchancegreen) | Percentage (`0` - `100`) | `0` | Loot chatter chance by item quality; poor and common loot never triggers. (... |
-| [`AzerothVoices.GroupChatter.LootChanceBlue`](#azerothvoicesgroupchatterlootchanceblue) | Percentage (`0` - `100`) | `5` | Rare (blue) loot chatter chance. (Percentage; default 10) |
+| [`AzerothVoices.GroupChatter.LootChanceBlue`](#azerothvoicesgroupchatterlootchanceblue) | Percentage (`0` - `100`) | `5` | Rare (blue) loot chatter chance. (Percentage; default 5) |
 | [`AzerothVoices.GroupChatter.LootChancePurple`](#azerothvoicesgroupchatterlootchancepurple) | Percentage (`0` - `100`) | `20` | Epic (purple) loot chatter chance. (Percentage; default 20) |
 | [`AzerothVoices.GroupChatter.LootChanceOrange`](#azerothvoicesgroupchatterlootchanceorange) | Percentage (`0` - `100`) | `100` | Legendary (orange) loot chatter chance. (Percentage; default 100) |
 | [`AzerothVoices.GroupChatter.LootCooldownSeconds`](#azerothvoicesgroupchatterlootcooldownseconds) | Integer (Seconds, 0-86400; default 600) | `600` | Cooldown after a loot line. (Seconds, 0-86400; default 600) |
@@ -1834,7 +1820,7 @@ conservative defaults below; raise only the ones you want.
 | [`AzerothVoices.GroupChatter.Pacing.BotSpeakerCooldownSeconds`](#azerothvoicesgroupchatterpacingbotspeakercooldownseconds) | Integer (Seconds, 0-86400) | `60` | Cooldown applied to participant bots after completing a group conversation. |
 | [`AzerothVoices.GroupChatter.Pacing.PauseDuringPlayerChatSeconds`](#azerothvoicesgroupchatterpacingpauseduringplayerchatseconds) | Integer (Seconds, 0-3600) | `30` | Mutes group chatter if a human party member recently spoke in party/raid chat. |
 | [`AzerothVoices.GroupChatter.ConversationChance`](#azerothvoicesgroupchatterconversationchance) | Percentage (`0` - `100`) | `15` | Chance a group line becomes a short multi-line conversation instead of one ... |
-| [`AzerothVoices.GroupChatter.ConversationMaximumLines`](#azerothvoicesgroupchatterconversationmaximumlines) | Integer | `3` | Lines a group conversation may deliver. (Lines, 1-12; default 2) |
+| [`AzerothVoices.GroupChatter.ConversationMaximumLines`](#azerothvoicesgroupchatterconversationmaximumlines) | Integer | `3` | Lines a group conversation may deliver. (Lines, 1-12; default 3) |
 | [`AzerothVoices.GroupChatter.ConversationMaximumParticipants`](#azerothvoicesgroupchatterconversationmaximumparticipants) | Integer | `3` | Participants a group conversation may use, capped by the number of grouped ... |
 | [`AzerothVoices.GroupChatter.ConversationTurnGapSeconds`](#azerothvoicesgroupchatterconversationturngapseconds) | Integer (Seconds, 0-600; default 8) | `8` | Minimum gap between delivered lines of one group conversation. (Seconds, 0-... |
 | [`AzerothVoices.GroupChatter.ConversationReplyWindowSeconds`](#azerothvoicesgroupchatterconversationreplywindowseconds) | Integer (Seconds, 1-600; default 30) | `30` | Window in which a group conversation may continue after its first line. (Se... |
@@ -1860,9 +1846,9 @@ conservative defaults below; raise only the ones you want.
 
 ### <a id="azerothvoicesgroupchatterscanseconds"></a>`AzerothVoices.GroupChatter.ScanSeconds`
 
-- **Data Type**: Integer (Seconds, 5-3600; default 120)
-- **Default Value**: `120`
-- **Description**: Delay between group scans that evaluate the periodic triggers. (Seconds, 5-3600; default 120)
+- **Data Type**: Integer (Seconds, 5-3600; default 300)
+- **Default Value**: `300`
+- **Description**: Delay between group scans that evaluate the periodic triggers. (Seconds, 5-3600; default 300)
 - **Operator Guidance & Impact**: Controls background evaluation frequency. Shorter intervals increase responsiveness at the cost of more frequent world-thread scans; longer intervals conserve server CPU.
 
 ### <a id="azerothvoicesgroupchatteridlechance"></a>`AzerothVoices.GroupChatter.IdleChance`
@@ -1874,9 +1860,9 @@ conservative defaults below; raise only the ones you want.
 
 ### <a id="azerothvoicesgroupchatteridlecooldownseconds"></a>`AzerothVoices.GroupChatter.IdleCooldownSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 300)
-- **Default Value**: `300`
-- **Description**: Cooldown after an idle remark. (Seconds, 0-86400; default 300)
+- **Data Type**: Integer (Seconds, 0-86400; default 600)
+- **Default Value**: `600`
+- **Description**: Cooldown after an idle remark. (Seconds, 0-86400; default 600)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
 ### <a id="azerothvoicesgroupchatterdungeonentrychance"></a>`AzerothVoices.GroupChatter.DungeonEntryChance`
@@ -1902,23 +1888,23 @@ conservative defaults below; raise only the ones you want.
 
 ### <a id="azerothvoicesgroupchatterzonechangecooldownseconds"></a>`AzerothVoices.GroupChatter.ZoneChangeCooldownSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 180)
-- **Default Value**: `180`
-- **Description**: Cooldown after a zone-change line. (Seconds, 0-86400; default 180)
+- **Data Type**: Integer (Seconds, 0-86400; default 300)
+- **Default Value**: `300`
+- **Description**: Cooldown after a zone-change line. (Seconds, 0-86400; default 300)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
 ### <a id="azerothvoicesgroupchatterkillchance"></a>`AzerothVoices.GroupChatter.KillChance`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `4`
-- **Description**: Chance the group reacts to an ordinary creature kill. (Percentage; default 4)
+- **Default Value**: `2`
+- **Description**: Chance the group reacts to an ordinary creature kill. (Percentage; default 2)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesgroupchatterkillcooldownseconds"></a>`AzerothVoices.GroupChatter.KillCooldownSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 300)
-- **Default Value**: `300`
-- **Description**: Cooldown after a trash-kill line. (Seconds, 0-86400; default 300)
+- **Data Type**: Integer (Seconds, 0-86400; default 600)
+- **Default Value**: `600`
+- **Description**: Cooldown after a trash-kill line. (Seconds, 0-86400; default 600)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
 ### <a id="azerothvoicesgroupchatterbosspullchance"></a>`AzerothVoices.GroupChatter.BossPullChance`
@@ -2008,15 +1994,15 @@ conservative defaults below; raise only the ones you want.
 ### <a id="azerothvoicesgroupchatterlootchancegreen"></a>`AzerothVoices.GroupChatter.LootChanceGreen`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `5`
-- **Description**: Loot chatter chance by item quality; poor and common loot never triggers. (Percentage; default 5)
+- **Default Value**: `0`
+- **Description**: Loot chatter chance by item quality; poor and common loot never triggers. (Percentage; default 0)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesgroupchatterlootchanceblue"></a>`AzerothVoices.GroupChatter.LootChanceBlue`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `10`
-- **Description**: Rare (blue) loot chatter chance. (Percentage; default 10)
+- **Default Value**: `5`
+- **Description**: Rare (blue) loot chatter chance. (Percentage; default 5)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesgroupchatterlootchancepurple"></a>`AzerothVoices.GroupChatter.LootChancePurple`
@@ -2050,8 +2036,8 @@ conservative defaults below; raise only the ones you want.
 ### <a id="azerothvoicesgroupchatterquestobjectivechance"></a>`AzerothVoices.GroupChatter.QuestObjectiveChance`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `10`
-- **Description**: Chance the group comments when a quest objective advances. (Percentage; default 10)
+- **Default Value**: `5`
+- **Description**: Chance the group comments when a quest objective advances. (Percentage; default 5)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesgroupchatterquestcompletechance"></a>`AzerothVoices.GroupChatter.QuestCompleteChance`
@@ -2063,23 +2049,23 @@ conservative defaults below; raise only the ones you want.
 
 ### <a id="azerothvoicesgroupchatterquestcooldownseconds"></a>`AzerothVoices.GroupChatter.QuestCooldownSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 120)
-- **Default Value**: `120`
-- **Description**: Cooldown for quest accept/complete lines. (Seconds, 0-86400; default 120)
+- **Data Type**: Integer (Seconds, 0-86400; default 300)
+- **Default Value**: `300`
+- **Description**: Cooldown for quest accept/complete lines. (Seconds, 0-86400; default 300)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
 ### <a id="azerothvoicesgroupchatterquestobjectivedebounceseconds"></a>`AzerothVoices.GroupChatter.QuestObjectiveDebounceSeconds`
 
-- **Data Type**: Integer (Seconds, 0-3600; default 120)
-- **Default Value**: `120`
-- **Description**: Minimum gap between objective-progress lines, which are otherwise the chattiest trigger. (Seconds, 0-3600; default 120)
+- **Data Type**: Integer (Seconds, 0-3600; default 300)
+- **Default Value**: `300`
+- **Description**: Minimum gap between objective-progress lines, which are otherwise the chattiest trigger. (Seconds, 0-3600; default 300)
 - **Operator Guidance & Impact**: Batches rapid incoming actions into a single consolidated response, preventing bots from spamming back-to-back reactions.
 
 ### <a id="azerothvoicesgroupchatterspellcastchance"></a>`AzerothVoices.GroupChatter.SpellCastChance`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `2`
-- **Description**: Chance the group comments on a member's spell cast. This hook fires very often, so keep the value low. (Percentage; default 2)
+- **Default Value**: `1`
+- **Description**: Chance the group comments on a member's spell cast. This hook fires very often, so keep the value low. (Percentage; default 1)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesgroupchatterspellcastcooldownseconds"></a>`AzerothVoices.GroupChatter.SpellCastCooldownSeconds`
@@ -2105,9 +2091,9 @@ conservative defaults below; raise only the ones you want.
 
 ### <a id="azerothvoicesgroupchatterlowhealthcooldownseconds"></a>`AzerothVoices.GroupChatter.LowHealthCooldownSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 180)
-- **Default Value**: `180`
-- **Description**: Cooldown after a low-health callout. (Seconds, 0-86400; default 180)
+- **Data Type**: Integer (Seconds, 0-86400; default 300)
+- **Default Value**: `300`
+- **Description**: Cooldown after a low-health callout. (Seconds, 0-86400; default 300)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
 ### <a id="azerothvoicesgroupchatterlowmanachance"></a>`AzerothVoices.GroupChatter.LowManaChance`
@@ -2126,9 +2112,9 @@ conservative defaults below; raise only the ones you want.
 
 ### <a id="azerothvoicesgroupchatterlowmanacooldownseconds"></a>`AzerothVoices.GroupChatter.LowManaCooldownSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 180)
-- **Default Value**: `180`
-- **Description**: Cooldown after a low-mana callout. (Seconds, 0-86400; default 180)
+- **Data Type**: Integer (Seconds, 0-86400; default 300)
+- **Default Value**: `300`
+- **Description**: Cooldown after a low-mana callout. (Seconds, 0-86400; default 300)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
 ### <a id="azerothvoicesgroupchatternearbyobjectchance"></a>`AzerothVoices.GroupChatter.NearbyObjectChance`
@@ -2161,16 +2147,16 @@ conservative defaults below; raise only the ones you want.
 
 ### <a id="azerothvoicesgroupchatterbotquestionscanseconds"></a>`AzerothVoices.GroupChatter.BotQuestionScanSeconds`
 
-- **Data Type**: Integer (Seconds, 5-3600; default 60)
-- **Default Value**: `60`
-- **Description**: Delay between bot-question checks. (Seconds, 5-3600; default 60)
+- **Data Type**: Integer (Seconds, 5-3600; default 300)
+- **Default Value**: `300`
+- **Description**: Delay between bot-question checks. (Seconds, 5-3600; default 300)
 - **Operator Guidance & Impact**: Controls background evaluation frequency. Shorter intervals increase responsiveness at the cost of more frequent world-thread scans; longer intervals conserve server CPU.
 
 ### <a id="azerothvoicesgroupchatterbotquestioncooldownseconds"></a>`AzerothVoices.GroupChatter.BotQuestionCooldownSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 300)
-- **Default Value**: `300`
-- **Description**: Cooldown after a bot question. (Seconds, 0-86400; default 300)
+- **Data Type**: Integer (Seconds, 0-86400; default 600)
+- **Default Value**: `600`
+- **Description**: Cooldown after a bot question. (Seconds, 0-86400; default 600)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
 ### <a id="azerothvoicesgroupchatterplayerfollowupchance"></a>`AzerothVoices.GroupChatter.PlayerFollowupChance`
@@ -2182,9 +2168,9 @@ conservative defaults below; raise only the ones you want.
 
 ### <a id="azerothvoicesgroupchatterplayerfollowupcooldownseconds"></a>`AzerothVoices.GroupChatter.PlayerFollowupCooldownSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 30)
-- **Default Value**: `30`
-- **Description**: Cooldown after such a second line. (Seconds, 0-86400; default 30)
+- **Data Type**: Integer (Seconds, 0-86400; default 60)
+- **Default Value**: `60`
+- **Description**: Cooldown after such a second line. (Seconds, 0-86400; default 60)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
 ### <a id="azerothvoicesgroupchatterpacingenable"></a>`AzerothVoices.GroupChatter.Pacing.Enable`
@@ -2232,29 +2218,29 @@ conservative defaults below; raise only the ones you want.
 ### <a id="azerothvoicesgroupchatterconversationchance"></a>`AzerothVoices.GroupChatter.ConversationChance`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `25`
-- **Description**: Chance a group line becomes a short multi-line conversation instead of one line. (Percentage; default 25)
+- **Default Value**: `15`
+- **Description**: Chance a group line becomes a short multi-line conversation instead of one line. (Percentage; default 15)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesgroupchatterconversationmaximumlines"></a>`AzerothVoices.GroupChatter.ConversationMaximumLines`
 
 - **Data Type**: Integer
-- **Default Value**: `2`
-- **Description**: Lines a group conversation may deliver. (Lines, 1-12; default 2)
+- **Default Value**: `3`
+- **Description**: Lines a group conversation may deliver. (Lines, 1-12; default 3)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicesgroupchatterconversationmaximumparticipants"></a>`AzerothVoices.GroupChatter.ConversationMaximumParticipants`
 
 - **Data Type**: Integer
-- **Default Value**: `2`
-- **Description**: Participants a group conversation may use, capped by the number of grouped bots. (Participants, 1-8; default 2)
+- **Default Value**: `3`
+- **Description**: Participants a group conversation may use, capped by the number of grouped bots. (Participants, 1-8; default 3)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicesgroupchatterconversationturngapseconds"></a>`AzerothVoices.GroupChatter.ConversationTurnGapSeconds`
 
-- **Data Type**: Integer (Seconds, 0-600; default 4)
-- **Default Value**: `4`
-- **Description**: Minimum gap between delivered lines of one group conversation. (Seconds, 0-600; default 4)
+- **Data Type**: Integer (Seconds, 0-600; default 8)
+- **Default Value**: `8`
+- **Description**: Minimum gap between delivered lines of one group conversation. (Seconds, 0-600; default 8)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicesgroupchatterconversationreplywindowseconds"></a>`AzerothVoices.GroupChatter.ConversationReplyWindowSeconds`
@@ -2342,8 +2328,8 @@ conservative defaults below; raise only the ones you want.
 | :--- | :--- | :--- | :--- |
 | [`AzerothVoices.GuildChatter.Enable`](#azerothvoicesguildchatterenable) | Boolean (`0` or `1`) | `1` | Enables guild ambient conversation, login greetings and reply gating. Guild... |
 | [`AzerothVoices.GuildChatter.ScanSeconds`](#azerothvoicesguildchatterscanseconds) | Integer (Seconds, 5-3600; default 60) | `60` | Delay between guild ambient scans. (Seconds, 5-3600; default 60) |
-| [`AzerothVoices.GuildChatter.AmbientChance`](#azerothvoicesguildchatterambientchance) | Percentage (`0` - `100`) | `5` | Chance a scan starts a guild ambient line. (Percentage; default 8) |
-| [`AzerothVoices.GuildChatter.AmbientCooldownSeconds`](#azerothvoicesguildchatterambientcooldownseconds) | Integer (Seconds, 0-86400; default 900) | `900` | Cooldown between guild ambient lines. (Seconds, 0-86400; default 600) |
+| [`AzerothVoices.GuildChatter.AmbientChance`](#azerothvoicesguildchatterambientchance) | Percentage (`0` - `100`) | `5` | Chance a scan starts a guild ambient line. (Percentage; default 5) |
+| [`AzerothVoices.GuildChatter.AmbientCooldownSeconds`](#azerothvoicesguildchatterambientcooldownseconds) | Integer (Seconds, 0-86400; default 900) | `900` | Cooldown between guild ambient lines. (Seconds, 0-86400; default 900) |
 | [`AzerothVoices.GuildChatter.Pacing.Enable`](#azerothvoicesguildchatterpacingenable) | Boolean (`0` or `1`) | `1` | Enables per-guild pacing timeline reservation for guild conversations. |
 | [`AzerothVoices.GuildChatter.Pacing.MinimumGapSeconds`](#azerothvoicesguildchatterpacingminimumgapseconds) | Integer (Seconds, 0-3600) | `60` | Minimum quiet gap between consecutive guild conversations. |
 | [`AzerothVoices.GuildChatter.Pacing.ReplyDelayMinSeconds`](#azerothvoicesguildchatterpacingreplydelayminseconds) | Integer (Seconds, 0-60) | `4` | Minimum randomized reply delay before the next guild turn delivers. |
@@ -2404,15 +2390,15 @@ conservative defaults below; raise only the ones you want.
 ### <a id="azerothvoicesguildchatterambientchance"></a>`AzerothVoices.GuildChatter.AmbientChance`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `8`
-- **Description**: Chance a scan starts a guild ambient line. (Percentage; default 8)
+- **Default Value**: `5`
+- **Description**: Chance a scan starts a guild ambient line. (Percentage; default 5)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesguildchatterambientcooldownseconds"></a>`AzerothVoices.GuildChatter.AmbientCooldownSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 600)
-- **Default Value**: `600`
-- **Description**: Cooldown between guild ambient lines. (Seconds, 0-86400; default 600)
+- **Data Type**: Integer (Seconds, 0-86400; default 900)
+- **Default Value**: `900`
+- **Description**: Cooldown between guild ambient lines. (Seconds, 0-86400; default 900)
 - **Operator Guidance & Impact**: Controls rate-limiting. Increasing this value prevents repetitive triggers and reduces API call frequency; setting to `0` removes time-based gating for this specific event.
 
 ### <a id="azerothvoicesguildchatterpacingenable"></a>`AzerothVoices.GuildChatter.Pacing.Enable`
@@ -2460,15 +2446,15 @@ conservative defaults below; raise only the ones you want.
 ### <a id="azerothvoicesguildchatterconversationchance"></a>`AzerothVoices.GuildChatter.ConversationChance`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `35`
-- **Description**: Chance a guild ambient line becomes a short multi-line conversation. (Percentage; default 35)
+- **Default Value**: `25`
+- **Description**: Chance a guild ambient line becomes a short multi-line conversation. (Percentage; default 25)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesguildchattermaximumparticipants"></a>`AzerothVoices.GuildChatter.MaximumParticipants`
 
 - **Data Type**: Integer
-- **Default Value**: `2`
-- **Description**: Participants a guild conversation may use, capped by the number of online guilded bots. (Participants, 1-8; default 2)
+- **Default Value**: `3`
+- **Description**: Participants a guild conversation may use, capped by the number of online guilded bots. (Participants, 1-8; default 3)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicesguildchattermaximumlines"></a>`AzerothVoices.GuildChatter.MaximumLines`
@@ -2859,16 +2845,16 @@ Forget button and `.av memory forget` delete them.
 | Setting Name | Type / Range | Default | Summary |
 | :--- | :--- | :--- | :--- |
 | [`AzerothVoices.Random.Enable`](#azerothvoicesrandomenable) | Boolean (`0` or `1`) | `1` | Enables scheduled ambient chatter around online real players. (Default 1) |
-| [`AzerothVoices.Random.MinimumIntervalSeconds`](#azerothvoicesrandomminimumintervalseconds) | Integer (Seconds, minimum 5; default 180) | `180` | Lower bound before the next ambient attempt. (Seconds, minimum 5; default 300) |
-| [`AzerothVoices.Random.MaximumIntervalSeconds`](#azerothvoicesrandommaximumintervalseconds) | Integer (Seconds, at least MinimumIntervalSeconds; default 480) | `480` | Upper interval bound. (Seconds, at least MinimumIntervalSeconds; default 600) |
+| [`AzerothVoices.Random.MinimumIntervalSeconds`](#azerothvoicesrandomminimumintervalseconds) | Integer (Seconds, minimum 5; default 300) | `300` | Lower bound before the next ambient attempt. (Seconds, minimum 5; default 300) |
+| [`AzerothVoices.Random.MaximumIntervalSeconds`](#azerothvoicesrandommaximumintervalseconds) | Integer (Seconds, at least MinimumIntervalSeconds; default 600) | `600` | Upper interval bound. (Seconds, at least MinimumIntervalSeconds; default 600) |
 | [`AzerothVoices.Random.FollowupChance`](#azerothvoicesrandomfollowupchance) | Percentage (`0` - `100`) | `5` | Chance another actor replies after ambient chatter, a bot-originated Say/Ye... |
 | [`AzerothVoices.Random.MaximumActors`](#azerothvoicesrandommaximumactors) | Integer | `2` | Generated conversation chain cap; 1 disables follow-ups. (Generated turns, ... |
-| [`AzerothVoices.Random.Scopes`](#azerothvoicesrandomscopes) | String (Comma-separated list) | `guild,world,party` | Chooses ambient-chat delivery scopes; a disabled or unavailable group scope... |
-| [`AzerothVoices.Random.Prompts`](#azerothvoicesrandomprompts) | String (Pipe-separated choices) | `Make a casual observation about the current zone.|Complain briefly about leveling or grinding.|Comment on loot, repairs, travel, professions, quests, dungeons, or battlegrounds.|Make a short joke that fits World of Warcraft.|Mention what you want to do next in the game.` | General ambient topic instructions. (Pipe-separated text choices.) |
-| [`AzerothVoices.Random.Questions`](#azerothvoicesrandomquestions) | String (Pipe-separated choices) | `Ask whether anyone wants to group.|Ask for an opinion about the current zone.|Ask which dungeon people like.|Ask what people are farming.|Ask about professions, gear, or PvP.` | Question-style ambient instructions. (Pipe-separated text choices.) |
-| [`AzerothVoices.Random.EnvironmentPrompts`](#azerothvoicesrandomenvironmentprompts) | String (Pipe-separated choices) | `React to something nearby.|Comment on the weather or surroundings.|Mention a creature, object, quest, spell, item, vendor, dungeon, or unfinished task that fits the location.` | Instructions that use live surroundings. (Pipe-separated text choices.) |
-| [`AzerothVoices.Random.GuildPrompts`](#azerothvoicesrandomguildprompts) | String (Pipe-separated choices) | `Ask whether guild members want a dungeon group.|Congratulate the guild on recent progress.|Talk about raids, PvP, professions, loot, the guild bank, or helping another member.` | Topics used for guild ambient chatter. (Pipe-separated text choices.) |
-| [`AzerothVoices.Random.WorldPrompts`](#azerothvoicesrandomworldprompts) | String (Pipe-separated choices) | `Start a short topic about zones, dungeons, loot, PvP, quests, or server life.|Ask world chat a quick question or make a casual observation.|Drop a salty remark, banter, or roast bad players with gamer toxicity.|Say something absurd, off-topic nonsense, or comment on real-world news.` | Topics used for world/channel ambient chatter. (Pipe-separated text choices... |
+| [`AzerothVoices.Random.Scopes`](#azerothvoicesrandomscopes) | String (Comma-separated list) | `world,say` | Chooses ambient-chat delivery scopes; a disabled or unavailable group scope... |
+| [`AzerothVoices.Random.Prompts`](#azerothvoicesrandomprompts) | String (Pipe-separated choices) | `Make a casual observation about the current zone.\|Complain briefly about leveling or grinding.\|Comment on loot, repairs, travel, professions, quests, dungeons, or battlegrounds.\|Make a short joke that fits World of Warcraft.\|Mention what you want to do next in the game.` | General ambient topic instructions. (Pipe-separated text choices.) |
+| [`AzerothVoices.Random.Questions`](#azerothvoicesrandomquestions) | String (Pipe-separated choices) | `Ask whether anyone wants to group.\|Ask for an opinion about the current zone.\|Ask which dungeon people like.\|Ask what people are farming.\|Ask about professions, gear, or PvP.` | Question-style ambient instructions. (Pipe-separated text choices.) |
+| [`AzerothVoices.Random.EnvironmentPrompts`](#azerothvoicesrandomenvironmentprompts) | String (Pipe-separated choices) | `React to something nearby.\|Comment on the weather or surroundings.\|Mention a creature, object, quest, spell, item, vendor, dungeon, or unfinished task that fits the location.` | Instructions that use live surroundings. (Pipe-separated text choices.) |
+| [`AzerothVoices.Random.GuildPrompts`](#azerothvoicesrandomguildprompts) | String (Pipe-separated choices) | `Ask whether guild members want a dungeon group.\|Congratulate the guild on recent progress.\|Talk about raids, PvP, professions, loot, the guild bank, or helping another member.` | Topics used for guild ambient chatter. (Pipe-separated text choices.) |
+| [`AzerothVoices.Random.WorldPrompts`](#azerothvoicesrandomworldprompts) | String (Pipe-separated choices) | `Start a short topic about zones, dungeons, loot, PvP, quests, or server life.\|Ask world chat a quick question or make a casual observation.\|Drop a salty remark, banter, or roast bad players with gamer toxicity.\|Say something absurd, off-topic nonsense, or comment on real-world news.` | Topics used for world/channel ambient chatter. (Pipe-separated text choices.) |
 | [`AzerothVoices.Random.CategoryWeights`](#azerothvoicesrandomcategoryweights) | String (Colon/comma pairs) | `entertainment:30,toxic:25,reallife:25,lore:10,questions:10` | Percentage chance distribution for World/General channel and ambient chatter categories: entertainment, toxic, reallife, lore, questions. |
 
 
@@ -2883,21 +2869,21 @@ Forget button and `.av memory forget` delete them.
 
 - **Data Type**: Integer (Seconds, minimum 5; default 300)
 - **Default Value**: `300`
-- **Description**: Lower bound before the next ambient attempt. (Seconds, minimum 5; default 90)
+- **Description**: Lower bound before the next ambient attempt. (Seconds, minimum 5; default 300)
 - **Operator Guidance & Impact**: Controls background evaluation frequency. Shorter intervals increase responsiveness at the cost of more frequent world-thread scans; longer intervals conserve server CPU.
 
 ### <a id="azerothvoicesrandommaximumintervalseconds"></a>`AzerothVoices.Random.MaximumIntervalSeconds`
 
-- **Data Type**: Integer (Seconds, at least MinimumIntervalSeconds; default 240)
-- **Default Value**: `240`
-- **Description**: Upper interval bound. (Seconds, at least MinimumIntervalSeconds; default 240)
+- **Data Type**: Integer (Seconds, at least MinimumIntervalSeconds; default 600)
+- **Default Value**: `600`
+- **Description**: Upper interval bound. (Seconds, at least MinimumIntervalSeconds; default 600)
 - **Operator Guidance & Impact**: Controls background evaluation frequency. Shorter intervals increase responsiveness at the cost of more frequent world-thread scans; longer intervals conserve server CPU.
 
 ### <a id="azerothvoicesrandomfollowupchance"></a>`AzerothVoices.Random.FollowupChance`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `15`
-- **Description**: Chance another actor replies after ambient chatter, a bot-originated Say/Yell/group/guild/world/custom reaction, or an event line; the corresponding bot-to-bot or RPG interaction cap is then applied. Every follow-up repeats the selected scope's real-audience rule. (Percentage; default 15)
+- **Default Value**: `5`
+- **Description**: Chance another actor replies after ambient chatter, a bot-originated Say/Yell/group/guild/world/custom reaction, or an event line; the corresponding bot-to-bot or RPG interaction cap is then applied. Every follow-up repeats the selected scope's real-audience rule. (Percentage; default 5)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesrandommaximumactors"></a>`AzerothVoices.Random.MaximumActors`
@@ -2910,7 +2896,7 @@ Forget button and `.av memory forget` delete them.
 ### <a id="azerothvoicesrandomscopes"></a>`AzerothVoices.Random.Scopes`
 
 - **Data Type**: String (Comma-separated list)
-- **Default Value**: `guild,world,party`
+- **Default Value**: `world,say`
 - **Description**: Chooses ambient-chat delivery scopes; a disabled or unavailable group scope safely falls back to Say. Party is used only when Random selects Party and requires the selected PlayerBot to share a subgroup with an online real player. Ordinary Say chatter is owned by the proximity subsystem (AzerothVoices.Proximity.*); a legacy `say` entry here is routed through that proximity gate instead of the generic NPC path so one Random roll cannot make the same NPC speak twice. Yell uses YellDistance, raid and guild/officer use real membership, World requires one online real player, and channel uses the custom-channel audience gate. (Comma-separated say/yell/party/raid/guild/officer/world/channel; default guild,world,party.)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
@@ -2967,7 +2953,7 @@ Forget button and `.av memory forget` delete them.
 
 ## 14B. Dedicated NPC Solo Random Chatter (Standalone Proximity Say)
 
-> Mirrors PlayerBots' Section 14 random chatter for nearby NPCs within 10 yards of real players. Distinct from Section 9 proximity conversations (which require two NPCs to talk to each other): this delivers a single, standalone ambient line spoken aloud in `/say`. Includes direct player inquiries (asking questions or observing the real player's race, class, level, and gear) alongside rumors, daily life, zone lore, and humor. Prompts are compact and punchy. Followup dialogue is strictly disabled (`allowFollowup = 0`).
+> Mirrors PlayerBots' Section 14 random chatter for nearby NPCs within 25 yards (default) of real players. Distinct from Section 9 proximity conversations (which require two NPCs to talk to each other): this delivers a single, standalone ambient line spoken aloud in `/say`. Includes direct player inquiries (asking questions or observing the real player's race, class, level, and gear) alongside rumors, daily life, zone lore, and humor. Prompts are compact and punchy. Followup dialogue is strictly disabled (`allowFollowup = 0`).
 
 | Setting Name | Type / Range | Default | Summary |
 | :--- | :--- | :--- | :--- |
@@ -2975,14 +2961,14 @@ Forget button and `.av memory forget` delete them.
 | [`AzerothVoices.NPC.Random.MinimumIntervalSeconds`](#azerothvoicesnpcrandomminimumintervalseconds) | Integer (Seconds, minimum 10) | `300` | Lower interval bound between random NPC chatter attempts. |
 | [`AzerothVoices.NPC.Random.MaximumIntervalSeconds`](#azerothvoicesnpcrandommaximumintervalseconds) | Integer (Seconds, >= Min) | `600` | Upper interval bound between random NPC chatter attempts. |
 | [`AzerothVoices.NPC.Random.Chance`](#azerothvoicesnpcrandomchance) | Percentage (`0`-`100`) | `25` | Roll chance for an NPC to speak when interval elapses and player is near. |
-| [`AzerothVoices.NPC.Random.Distance`](#azerothvoicesnpcrandomdistance) | Float (Yards, min 1.0) | `10.0` | Maximum radius around a real player to find an eligible speaking NPC. |
+| [`AzerothVoices.NPC.Random.Distance`](#azerothvoicesnpcrandomdistance) | Float (Yards, min 1.0) | `25.0` | Maximum radius around a real player to find an eligible speaking NPC. |
 | [`AzerothVoices.NPC.Random.EntityCooldownSeconds`](#azerothvoicesnpcrandomentitycooldownseconds) | Integer (Seconds, min 0) | `900` | Repeat cooldown per NPC; also syncs with proximity cooldowns. |
 | [`AzerothVoices.NPC.Random.CategoryWeights`](#azerothvoicesnpcrandomcategoryweights) | Weight String | `player_inquiry:35,rumors:25,dailylife:20,zonelore:10,humor:10` | Percentage chance distribution across NPC solo random chatter categories. |
-| [`AzerothVoices.NPC.Random.PlayerInquiries`](#azerothvoicesnpcrandomplayerinquiries) | String (Pipe-separated) | `Ask where the traveler is headed...` | Compact prompt seeds for player-directed questions and observations. |
-| [`AzerothVoices.NPC.Random.Rumors`](#azerothvoicesnpcrandomrumors) | String (Pipe-separated) | `Share a short rumor about the zone...` | Compact prompt seeds for local rumors. |
-| [`AzerothVoices.NPC.Random.DailyLife`](#azerothvoicesnpcrandomdailylife) | String (Pipe-separated) | `Complain about daily chores...` | Compact prompt seeds for everyday NPC remarks. |
-| [`AzerothVoices.NPC.Random.ZoneLore`](#azerothvoicesnpcrandomzonelore) | String (Pipe-separated) | `Mention local history or ruins...` | Compact prompt seeds for zone lore and regional danger. |
-| [`AzerothVoices.NPC.Random.Humor`](#azerothvoicesnpcrandomhumor) | String (Pipe-separated) | `Make a dry observation...` | Compact prompt seeds for dry humor and irony. |
+| [`AzerothVoices.NPC.Random.PlayerInquiries`](#azerothvoicesnpcrandomplayerinquiries) | String (Pipe-separated) | `Ask where the traveler is headed.\|Notice their armor or weapon.\|Ask what brings them here.\|Give a quick word of warning.\|Ask how the roads are.` | Compact prompt seeds for player-directed questions and observations. |
+| [`AzerothVoices.NPC.Random.Rumors`](#azerothvoicesnpcrandomrumors) | String (Pipe-separated) | `Share a short rumor about the zone.\|Warn of recent troubles nearby.\|Mention strange sightings.\|Whisper a local secret.` | Compact prompt seeds for local rumors. |
+| [`AzerothVoices.NPC.Random.DailyLife`](#azerothvoicesnpcrandomdailylife) | String (Pipe-separated) | `Complain about daily chores or patrol.\|Comment on the weather or time.\|Sigh about long hours.\|Mention needing a stiff drink.` | Compact prompt seeds for everyday NPC remarks. |
+| [`AzerothVoices.NPC.Random.ZoneLore`](#azerothvoicesnpcrandomzonelore) | String (Pipe-separated) | `Mention local history or ruins.\|Comment on the danger of this region.\|Speak of ancient conflicts here.` | Compact prompt seeds for zone lore and regional danger. |
+| [`AzerothVoices.NPC.Random.Humor`](#azerothvoicesnpcrandomhumor) | String (Pipe-separated) | `Make a dry observation about adventurers.\|Make a short, lighthearted joke.\|Mutter an ironic remark.` | Compact prompt seeds for dry humor and irony. |
 
 
 ### <a id="azerothvoicesnpcrandomenable"></a>`AzerothVoices.NPC.Random.Enable`
@@ -3016,9 +3002,9 @@ Forget button and `.av memory forget` delete them.
 ### <a id="azerothvoicesnpcrandomdistance"></a>`AzerothVoices.NPC.Random.Distance`
 
 - **Data Type**: Float (Yards, minimum 1.0)
-- **Default Value**: `10.0`
+- **Default Value**: `25.0`
 - **Description**: Maximum radius around a real player to find an eligible speaking NPC.
-- **Operator Guidance & Impact**: 10 yards ensures the NPC is immediately adjacent to the player, making the speech feel personal and physically present.
+- **Operator Guidance & Impact**: 25 yards by default lets nearby NPCs react as you pass (lower to `10.0` to keep speech immediately adjacent).
 
 ### <a id="azerothvoicesnpcrandomentitycooldownseconds"></a>`AzerothVoices.NPC.Random.EntityCooldownSeconds`
 
@@ -3070,6 +3056,13 @@ Forget button and `.av memory forget` delete them.
 - **Default Value**: `Make a dry observation about adventurers.|Make a short, lighthearted joke.|Mutter an ironic remark.`
 - **Description**: Compact prompt seeds for dry humor and irony.
 
+### <a id="azerothvoicesnpcrandomexcludeguardsandservices"></a>`AzerothVoices.NPC.Random.ExcludeGuardsAndServices`
+
+- **Data Type**: Boolean (`0` or `1`)
+- **Default Value**: `0`
+- **Description**: Excludes guards, vendors, quest-givers, innkeepers, and other service NPCs from solo random NPC chatter.
+- **Operator Guidance & Impact**: Set to `1` to keep town services quiet while still allowing ordinary NPCs to speak.
+
 ---
 
 ## 15. Automated World/custom-channel pacing & general chatter
@@ -3077,10 +3070,10 @@ Forget button and `.av memory forget` delete them.
 | Setting Name | Type / Range | Default | Summary |
 | :--- | :--- | :--- | :--- |
 | [`AzerothVoices.GeneralChat.Pacing.Enable`](#azerothvoicesgeneralchatpacingenable) | Boolean (`0` or `1`) | `1` | Paces automated World and custom-channel chatter so concurrent exchanges cannot arrive as one wall of text. |
-| [`AzerothVoices.GeneralChat.MinimumGapSeconds`](#azerothvoicesgeneralchatminimumgapseconds) | Integer (Seconds, 0-86400) | `60` | Minimum seconds of silence required on a channel and zone after an ambient conversation finishes. Must be higher than TriggerIntervalSeconds. |
+| [`AzerothVoices.GeneralChat.MinimumGapSeconds`](#azerothvoicesgeneralchatminimumgapseconds) | Integer (Seconds, 0-86400) | `120` | Minimum seconds of silence required on a channel and zone after an ambient conversation finishes. Must be higher than TriggerIntervalSeconds. |
 | [`AzerothVoices.General.Enable`](#azerothvoicesgeneralenable) | Boolean (`0` or `1`) | `1` | Master toggle for the General/World ambient chatter system. |
-| [`AzerothVoices.General.TriggerIntervalSeconds`](#azerothvoicesgeneraltriggerintervalseconds) | Integer (Seconds, minimum 5) | `30` | Cadence in seconds between evaluation passes across populated zones. Must be lower than MinimumGapSeconds. |
-| [`AzerothVoices.General.TriggerChance`](#azerothvoicesgeneraltriggerchance) | Percentage (`0`-`100`) | `15` | Base percent chance per populated zone to start an ambient event. |
+| [`AzerothVoices.General.TriggerIntervalSeconds`](#azerothvoicesgeneraltriggerintervalseconds) | Integer (Seconds, minimum 5) | `60` | Cadence in seconds between evaluation passes across populated zones. Must be lower than MinimumGapSeconds. |
+| [`AzerothVoices.General.TriggerChance`](#azerothvoicesgeneraltriggerchance) | Percentage (`0`-`100`) | `10` | Base percent chance per populated zone to start an ambient event. |
 | [`AzerothVoices.General.CityMultiplier`](#azerothvoicesgeneralcitymultiplier) | Integer (`1`-`10`) | `2` | Multiplier applied to TriggerChance in capital cities. |
 | [`AzerothVoices.General.ConversationChance`](#azerothvoicesgeneralconversationchance) | Percentage (`0`-`100`) | `70` | Percent chance that a triggered event becomes a multi-bot conversation instead of a solo observation. |
 | [`AzerothVoices.General.ConversationMaximumParticipants`](#azerothvoicesgeneralconversationmaximumparticipants) | Integer (`2`-`6`) | `3` | Maximum distinct bots locked into the conversation pool. Turns rotate strictly among these exact bots. |
@@ -3089,7 +3082,7 @@ Forget button and `.av memory forget` delete them.
 | [`AzerothVoices.General.ReplyDelayMaxSeconds`](#azerothvoicesgeneralreplydelaymaxseconds) | Integer (Seconds, `1`-`120`) | `14` | Maximum delay in seconds before the next bot types and sends its reply. |
 | [`AzerothVoices.General.ThemeMode`](#azerothvoicesgeneralthememode) | String (`auto`, `game`, `news`, `generic`) | `auto` | Theme selection mode: auto sampled from ThemeWeights, or fixed domain. |
 | [`AzerothVoices.General.ThemeWeights`](#azerothvoicesgeneralthemeweights) | Weight String | `game:40,news:30,generic:30` | Distribution weights across In-Game, News/Tech/Real-Life, and Generic banter. |
-| [`AzerothVoices.General.BotSpeakerCooldownSeconds`](#azerothvoicesgeneralbotspeakercooldownseconds) | Integer (Seconds) | `900` | Cooldown before participating bots can speak in ambient chatter again. Stamped only after dialogue completes. |
+| [`AzerothVoices.General.BotSpeakerCooldownSeconds`](#azerothvoicesgeneralbotspeakercooldownseconds) | Integer (Seconds) | `600` | Cooldown before participating bots can speak in ambient chatter again. Stamped only after dialogue completes. |
 | [`AzerothVoices.General.PauseDuringPlayerChatSeconds`](#azerothvoicesgeneralpauseduringplayerchatseconds) | Integer (Seconds, `0`-`300`) | `10` | Seconds to suppress ambient bot chatter after a real human speaks in World chat. |
 
 
@@ -3102,8 +3095,8 @@ Forget button and `.av memory forget` delete them.
 
 ### <a id="azerothvoicesgeneralchatminimumgapseconds"></a>`AzerothVoices.GeneralChat.MinimumGapSeconds`
 
-- **Data Type**: Integer (Seconds, 0-86400; default 60)
-- **Default Value**: `60`
+- **Data Type**: Integer (Seconds, 0-86400; default 120)
+- **Default Value**: `120`
 - **Description**: Minimum seconds of silence required on a channel and zone after an ambient conversation finishes before another can trigger. Must be HIGHER than `TriggerIntervalSeconds` (recommended 1:2 ratio, e.g. 60 vs 30) so the evaluation clock re-checks promptly once silence ends.
 - **Operator Guidance & Impact**: Guarantees breathing room between conversations so bots do not spam channels back-to-back.
 
@@ -3116,16 +3109,16 @@ Forget button and `.av memory forget` delete them.
 
 ### <a id="azerothvoicesgeneraltriggerintervalseconds"></a>`AzerothVoices.General.TriggerIntervalSeconds`
 
-- **Data Type**: Integer (Seconds, minimum 5; default 30)
-- **Default Value**: `30`
+- **Data Type**: Integer (Seconds, minimum 5; default 60)
+- **Default Value**: `60`
 - **Description**: Interval between General chatter trigger evaluation passes across zones with players. Must be LOWER than `MinimumGapSeconds` (recommended ~half, e.g. 30 vs 60) to evaluate zones responsively and prevent double-wait dead air.
 - **Operator Guidance & Impact**: Determines the evaluation heartbeat of the realm-wide zone scanner.
 
 ### <a id="azerothvoicesgeneraltriggerchance"></a>`AzerothVoices.General.TriggerChance`
 
 - **Data Type**: Percentage (`0`-`100`)
-- **Default Value**: `15`
-- **Description**: Base percent chance per zone to trigger a chatter event during an evaluation pass. (0-100; default 15)
+- **Default Value**: `10`
+- **Description**: Base percent chance per zone to trigger a chatter event during an evaluation pass. (0-100; default 10)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier bots, or down to conserve LLM API tokens.
 
 ### <a id="azerothvoicesgeneralcitymultiplier"></a>`AzerothVoices.General.CityMultiplier`
@@ -3186,8 +3179,8 @@ Forget button and `.av memory forget` delete them.
 
 ### <a id="azerothvoicesgeneralbotspeakercooldownseconds"></a>`AzerothVoices.General.BotSpeakerCooldownSeconds`
 
-- **Data Type**: Integer (Seconds; default 900)
-- **Default Value**: `900`
+- **Data Type**: Integer (Seconds; default 600)
+- **Default Value**: `600`
 - **Description**: Cooldown before the same bot can speak or participate in General channel ambient chatter again. Applied only after the entire conversation finishes.
 - **Operator Guidance & Impact**: Prevents the same bots from dominating public channels.
 
@@ -3210,9 +3203,9 @@ Forget button and `.av memory forget` delete them.
 | :--- | :--- | :--- | :--- |
 | [`AzerothVoices.WorldChat.Barrens.Enable`](#azerothvoicesworldchatbarrensenable) | Boolean (`0` or `1`) | `1` | Master switch for multi-bot Barrens-style banter scenes on World chat. (Default 1) |
 | [`AzerothVoices.WorldChat.Barrens.CheckIntervalSeconds`](#azerothvoicesworldchatbarrenscheckintervalseconds) | Integer (Seconds, 5-3600) | `60` | Cadence for channel-wide Barrens eligibility checks. (Default 60) |
-| [`AzerothVoices.WorldChat.Barrens.StartChance`](#azerothvoicesworldchatbarrensstartchance) | Percentage (`0` - `100`) | `12` | Percent chance to start a Barrens scene per eligible check pass. (Default 12) |
-| [`AzerothVoices.WorldChat.Barrens.CooldownMinSeconds`](#azerothvoicesworldchatbarrenscooldownminseconds) | Integer (Seconds, 0-86400) | `900` | Minimum channel cooldown sampled when a Barrens conversation closes. (Default 900) |
-| [`AzerothVoices.WorldChat.Barrens.CooldownMaxSeconds`](#azerothvoicesworldchatbarrenscooldownmaxseconds) | Integer (Seconds, 0-86400) | `1800` | Maximum channel cooldown sampled when a Barrens conversation closes. (Default 1800) |
+| [`AzerothVoices.WorldChat.Barrens.StartChance`](#azerothvoicesworldchatbarrensstartchance) | Percentage (`0` - `100`) | `20` | Percent chance to start a Barrens scene per eligible check pass. (Default 20) |
+| [`AzerothVoices.WorldChat.Barrens.CooldownMinSeconds`](#azerothvoicesworldchatbarrenscooldownminseconds) | Integer (Seconds, 0-86400) | `600` | Minimum channel cooldown sampled when a Barrens conversation closes. (Default 600) |
+| [`AzerothVoices.WorldChat.Barrens.CooldownMaxSeconds`](#azerothvoicesworldchatbarrenscooldownmaxseconds) | Integer (Seconds, 0-86400) | `1200` | Maximum channel cooldown sampled when a Barrens conversation closes. (Default 1200) |
 | [`AzerothVoices.WorldChat.Barrens.FailureBackoffSeconds`](#azerothvoicesworldchatbarrensfailurebackoffseconds) | Integer (Seconds, 5-3600) | `120` | Minimum delay after a failed pre-delivery scene attempt. (Default 120) |
 | [`AzerothVoices.WorldChat.Barrens.MinParticipants`](#azerothvoicesworldchatbarrensminparticipants) | Integer (Bots, 2-8) | `3` | Minimum distinct eligible bots required before starting a scene. (Default 3) |
 | [`AzerothVoices.WorldChat.Barrens.MaxParticipants`](#azerothvoicesworldchatbarrensmaxparticipants) | Integer (Bots, 2-8) | `5` | Maximum distinct bots selected to participate in a scene. (Default 5) |
@@ -3266,22 +3259,22 @@ Forget button and `.av memory forget` delete them.
 ### <a id="azerothvoicesworldchatbarrensstartchance"></a>`AzerothVoices.WorldChat.Barrens.StartChance`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `12`
-- **Description**: Percent chance to start a Barrens scene per eligible check pass. (0-100; default 12)
+- **Default Value**: `20`
+- **Description**: Percent chance to start a Barrens scene per eligible check pass. (0-100; default 20)
 - **Operator Guidance & Impact**: Adjust this probability up for more frequent Barrens banter on active realms, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoicesworldchatbarrenscooldownminseconds"></a>`AzerothVoices.WorldChat.Barrens.CooldownMinSeconds`
 
 - **Data Type**: Integer (Seconds, 0-86400)
-- **Default Value**: `900`
-- **Description**: Minimum channel cooldown sampled when a Barrens conversation closes. (Seconds, 0-86400; default 900)
+- **Default Value**: `600`
+- **Description**: Minimum channel cooldown sampled when a Barrens conversation closes. (Seconds, 0-86400; default 600)
 - **Operator Guidance & Impact**: Paired with `CooldownMaxSeconds` to create natural variable pauses between Barrens discussions on the World channel.
 
 ### <a id="azerothvoicesworldchatbarrenscooldownmaxseconds"></a>`AzerothVoices.WorldChat.Barrens.CooldownMaxSeconds`
 
 - **Data Type**: Integer (Seconds, 0-86400)
-- **Default Value**: `1800`
-- **Description**: Maximum channel cooldown sampled when a Barrens conversation closes. (Seconds, 0-86400; default 1800)
+- **Default Value**: `1200`
+- **Description**: Maximum channel cooldown sampled when a Barrens conversation closes. (Seconds, 0-86400; default 1200)
 - **Operator Guidance & Impact**: Upper bound for channel silence between Barrens banter scenes.
 
 ### <a id="azerothvoicesworldchatbarrensfailurebackoffseconds"></a>`AzerothVoices.WorldChat.Barrens.FailureBackoffSeconds`
@@ -3560,16 +3553,16 @@ Forget button and `.av memory forget` delete them.
 
 ### <a id="azerothvoicespartygatefillermingapseconds"></a>`AzerothVoices.PartyGate.FillerMinGapSeconds`
 
-- **Data Type**: Integer (Seconds, 0-300; default 30)
-- **Default Value**: `30`
-- **Description**: Minimum gap between filler chatter messages in the same party. (Seconds, 0-300; default 30)
+- **Data Type**: Integer (Seconds, 0-300; default 45)
+- **Default Value**: `45`
+- **Description**: Minimum gap between filler chatter messages in the same party. (Seconds, 0-300; default 45)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicespartygatecontextualmingapseconds"></a>`AzerothVoices.PartyGate.ContextualMinGapSeconds`
 
-- **Data Type**: Integer (Seconds, 0-300; default 20)
-- **Default Value**: `20`
-- **Description**: Minimum gap between contextual event chatter messages in the same party. (Seconds, 0-300; default 20)
+- **Data Type**: Integer (Seconds, 0-300; default 25)
+- **Default Value**: `25`
+- **Description**: Minimum gap between contextual event chatter messages in the same party. (Seconds, 0-300; default 25)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicespartygateresponsivemingapseconds"></a>`AzerothVoices.PartyGate.ResponsiveMinGapSeconds`
@@ -3588,9 +3581,9 @@ Forget button and `.av memory forget` delete them.
 
 ### <a id="azerothvoicespartygateprellmdeferthresholdseconds"></a>`AzerothVoices.PartyGate.PreLLMDeferThresholdSeconds`
 
-- **Data Type**: Integer (Seconds, 0-60; default 4)
-- **Default Value**: `4`
-- **Description**: Threshold in seconds beyond which pre-LLM filler requests are deferred or dropped. (Seconds, 0-60; default 4)
+- **Data Type**: Integer (Seconds, 0-60; default 5)
+- **Default Value**: `5`
+- **Description**: Threshold in seconds beyond which pre-LLM filler requests are deferred or dropped. (Seconds, 0-60; default 5)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicespartygatemaxfillerdelayseconds"></a>`AzerothVoices.PartyGate.MaxFillerDelaySeconds`
@@ -3663,6 +3656,27 @@ Forget button and `.av memory forget` delete them.
 - **Description**: Includes bounded backpack names; off keeps prompts lightweight. (Default 0)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
+### <a id="azerothvoicesenvironmentincludeweather"></a>`AzerothVoices.Environment.IncludeWeather`
+
+- **Data Type**: Boolean (`0` or `1`)
+- **Default Value**: `1`
+- **Description**: Includes the current zone weather in the live environment context.
+- **Operator Guidance & Impact**: Disable to save a small amount of prompt context if weather details are not wanted.
+
+### <a id="azerothvoicesenvironmentincludetimeofday"></a>`AzerothVoices.Environment.IncludeTimeOfDay`
+
+- **Data Type**: Boolean (`0` or `1`)
+- **Default Value**: `1`
+- **Description**: Includes the current in-game time of day in the live environment context.
+- **Operator Guidance & Impact**: Disable to save a small amount of prompt context.
+
+### <a id="azerothvoicesenvironmentincludesubnames"></a>`AzerothVoices.Environment.IncludeSubNames`
+
+- **Data Type**: Boolean (`0` or `1`)
+- **Default Value**: `1`
+- **Description**: Includes sub-area names alongside zone names in environment context.
+- **Operator Guidance & Impact**: Disable for slightly shorter prompts in large zones.
+
 ---
 
 ## 18. Event chatter
@@ -3683,16 +3697,16 @@ human within SayDistance; Party actors require a real human in the same party su
 | [`AzerothVoices.Events.Enable`](#azerothvoiceseventsenable) | Boolean (`0` or `1`) | `1` | Master switch for automatic and adapter event reactions. (Default 1) |
 | [`AzerothVoices.Events.ResponderChance`](#azerothvoiceseventsresponderchance) | Percentage (`0` - `100`) | `8` | Second-stage chance that other actors react after the selected scope's real... |
 | [`AzerothVoices.Events.SelfCommentChance`](#azerothvoiceseventsselfcommentchance) | Percentage (`0` - `100`) | `3` | Chance an AI PlayerBot comments on its own event through Guild, preferred P... |
-| [`AzerothVoices.Events.MaximumResponders`](#azerothvoiceseventsmaximumresponders) | Integer | `1` | Maximum other responders to one event. (Actors, minimum 1; default 2) |
+| [`AzerothVoices.Events.MaximumResponders`](#azerothvoiceseventsmaximumresponders) | Integer | `1` | Maximum other responders to one event. (Actors, minimum 1; default 1) |
 | [`AzerothVoices.Events.AllowNpcSay`](#azerothvoiceseventsallownpcsay) | Boolean (`0` or `1`) | `1` | Allows nearby NPCs within NPC distance to react to player events aloud in /say. |
 | [`AzerothVoices.Events.MaximumSayNpcResponders`](#azerothvoiceseventsmaximumsaynpcresponders) | Integer | `1` | Dedicated responder quota for nearby NPC /say reactions; decoupled from party bots. |
-| [`AzerothVoices.Events.CooldownSeconds`](#azerothvoiceseventscooldownseconds) | Integer (Seconds, minimum 0; default 90) | `90` | Per-subject/per-event repeat cooldown. (Seconds, minimum 0; default 300) |
-| [`AzerothVoices.Events.Chance.CreatureDefeated`](#azerothvoiceseventschancecreaturedefeated) | Percentage (`0` - `100`) | `4` | Initial chance for an automatic creature-kill event. (Percentage; default 8... |
-| [`AzerothVoices.Events.Chance.PlayerDefeated`](#azerothvoiceseventschanceplayerdefeated) | Percentage (`0` - `100`) | `25` | Initial chance for an automatic PvP-kill event. (Percentage; default 40) |
-| [`AzerothVoices.Events.Chance.Died`](#azerothvoiceseventschancedied) | Percentage (`0` - `100`) | `15` | Initial chance for automatic player-death event. (Percentage; default 25) |
-| [`AzerothVoices.Events.Chance.ItemLooted`](#azerothvoiceseventschanceitemlooted) | Percentage (`0` - `100`) | `3` | Initial chance for automatic non-rare loot chatter. (Percentage; default 8.... |
+| [`AzerothVoices.Events.CooldownSeconds`](#azerothvoiceseventscooldownseconds) | Integer (Seconds, minimum 0; default 300) | `300` | Per-subject/per-event repeat cooldown. (Seconds, minimum 0; default 300) |
+| [`AzerothVoices.Events.Chance.CreatureDefeated`](#azerothvoiceseventschancecreaturedefeated) | Percentage (`0` - `100`) | `4` | Initial chance for an automatic creature-kill event. (Percentage; default 4... |
+| [`AzerothVoices.Events.Chance.PlayerDefeated`](#azerothvoiceseventschanceplayerdefeated) | Percentage (`0` - `100`) | `25` | Initial chance for an automatic PvP-kill event. (Percentage; default 25) |
+| [`AzerothVoices.Events.Chance.Died`](#azerothvoiceseventschancedied) | Percentage (`0` - `100`) | `15` | Initial chance for automatic player-death event. (Percentage; default 15) |
+| [`AzerothVoices.Events.Chance.ItemLooted`](#azerothvoiceseventschanceitemlooted) | Percentage (`0` - `100`) | `3` | Initial chance for automatic non-rare loot chatter. (Percentage; default 3.... |
 | [`AzerothVoices.Events.Chance.QuestCompleted`](#azerothvoiceseventschancequestcompleted) | Percentage (`0` - `100`) | `25` | Initial chance for automatic quest-completion chatter. (Percentage; default... |
-| [`AzerothVoices.Events.Chance.SpellLearned`](#azerothvoiceseventschancespelllearned) | Percentage (`0` - `100`) | `8` | Initial chance for automatic spell-learning chatter. (Percentage; default 1... |
+| [`AzerothVoices.Events.Chance.SpellLearned`](#azerothvoiceseventschancespelllearned) | Percentage (`0` - `100`) | `8` | Initial chance for automatic spell-learning chatter. (Percentage; default 8... |
 | [`AzerothVoices.Events.Chance.DuelRequested`](#azerothvoiceseventschanceduelrequested) | Percentage (`0` - `100`) | `25` | Initial chance for automatic duel-request chatter. (Percentage; default 25.... |
 | [`AzerothVoices.Events.Chance.DuelStarted`](#azerothvoiceseventschanceduelstarted) | Percentage (`0` - `100`) | `20` | Initial chance for automatic duel-start chatter. (Percentage; default 20) |
 | [`AzerothVoices.Events.Chance.DuelWon`](#azerothvoiceseventschanceduelwon) | Percentage (`0` - `100`) | `35` | Initial chance for automatic duel-victory chatter. (Percentage; default 35.... |
@@ -3722,22 +3736,22 @@ human within SayDistance; Party actors require a real human in the same party su
 ### <a id="azerothvoiceseventsresponderchance"></a>`AzerothVoices.Events.ResponderChance`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `15`
-- **Description**: Second-stage chance that other actors react after the selected scope's real-audience check passes. (Percentage; default 15)
+- **Default Value**: `8`
+- **Description**: Second-stage chance that other actors react after the selected scope's real-audience check passes. (Percentage; default 8)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoiceseventsselfcommentchance"></a>`AzerothVoices.Events.SelfCommentChance`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `5`
-- **Description**: Chance an AI PlayerBot comments on its own event through Guild, preferred Party, or fallback Say after the selected scope's audience check passes. (Percentage; default 5)
+- **Default Value**: `3`
+- **Description**: Chance an AI PlayerBot comments on its own event through Guild, preferred Party, or fallback Say after the selected scope's audience check passes. (Percentage; default 3)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoiceseventsmaximumresponders"></a>`AzerothVoices.Events.MaximumResponders`
 
 - **Data Type**: Integer
-- **Default Value**: `2`
-- **Description**: Maximum other responders to one event. (Actors, minimum 1; default 2)
+- **Default Value**: `1`
+- **Description**: Maximum other responders to one event. (Actors, minimum 1; default 1)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoiceseventsallownpcsay"></a>`AzerothVoices.Events.AllowNpcSay`
@@ -3764,29 +3778,29 @@ human within SayDistance; Party actors require a real human in the same party su
 ### <a id="azerothvoiceseventschancecreaturedefeated"></a>`AzerothVoices.Events.Chance.CreatureDefeated`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `8`
-- **Description**: Initial chance for an automatic creature-kill event. (Percentage; default 8)
+- **Default Value**: `4`
+- **Description**: Initial chance for an automatic creature-kill event. (Percentage; default 4)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoiceseventschanceplayerdefeated"></a>`AzerothVoices.Events.Chance.PlayerDefeated`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `40`
-- **Description**: Initial chance for an automatic PvP-kill event. (Percentage; default 40)
+- **Default Value**: `25`
+- **Description**: Initial chance for an automatic PvP-kill event. (Percentage; default 25)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoiceseventschancedied"></a>`AzerothVoices.Events.Chance.Died`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `25`
-- **Description**: Initial chance for automatic player-death event. (Percentage; default 25)
+- **Default Value**: `15`
+- **Description**: Initial chance for automatic player-death event. (Percentage; default 15)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoiceseventschanceitemlooted"></a>`AzerothVoices.Events.Chance.ItemLooted`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `8`
-- **Description**: Initial chance for automatic non-rare loot chatter. (Percentage; default 8)
+- **Default Value**: `3`
+- **Description**: Initial chance for automatic non-rare loot chatter. (Percentage; default 3)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoiceseventschancequestcompleted"></a>`AzerothVoices.Events.Chance.QuestCompleted`
@@ -3799,8 +3813,8 @@ human within SayDistance; Party actors require a real human in the same party su
 ### <a id="azerothvoiceseventschancespelllearned"></a>`AzerothVoices.Events.Chance.SpellLearned`
 
 - **Data Type**: Percentage (`0` - `100`)
-- **Default Value**: `15`
-- **Description**: Initial chance for automatic spell-learning chatter. (Percentage; default 15)
+- **Default Value**: `8`
+- **Description**: Initial chance for automatic spell-learning chatter. (Percentage; default 8)
 - **Operator Guidance & Impact**: Adjust this probability up for chattier, more responsive bots, or down to conserve LLM API tokens on high-population servers.
 
 ### <a id="azerothvoiceseventschanceduelrequested"></a>`AzerothVoices.Events.Chance.DuelRequested`
@@ -3926,6 +3940,20 @@ human within SayDistance; Party actors require a real human in the same party su
   - `tactical`: Analyzing what went wrong on a wipe, checking repair costs.
 - **Operator Guidance & Impact**: Adjust to steer bot responses toward celebration, strategic analysis, or comedic/salty reactions.
 
+### <a id="azerothvoiceseventsnpccooldownseconds"></a>`AzerothVoices.Events.NpcCooldownSeconds`
+
+- **Data Type**: Integer (Seconds, minimum 0)
+- **Default Value**: `600`
+- **Description**: Per-NPC cooldown before the same NPC reacts to another event aloud in `/say`.
+- **Operator Guidance & Impact**: Raise to reduce repeated NPC event reactions; `0` removes the per-NPC cooldown.
+
+### <a id="azerothvoiceseventsexcludeguardsandservices"></a>`AzerothVoices.Events.ExcludeGuardsAndServices`
+
+- **Data Type**: Boolean (`0` or `1`)
+- **Default Value**: `0`
+- **Description**: Excludes guards, vendors, quest-givers, innkeepers, and other service NPCs from event reactions.
+- **Operator Guidance & Impact**: Set to `1` to keep service NPCs focused on their normal duties.
+
 ---
 
 ## 19. Reply length and PlayerBots-compatible typing delay
@@ -3937,7 +3965,7 @@ human within SayDistance; Party actors require a real human in the same party su
 | [`AzerothVoices.Typing.MinimumDelayPerCharacterMilliseconds`](#azerothvoicestypingminimumdelaypercharactermilliseconds) | Integer | `100` | Minimum natural typing delay; one speed is randomly selected between the mi... |
 | [`AzerothVoices.Typing.MaximumDelayPerCharacterMilliseconds`](#azerothvoicestypingmaximumdelaypercharactermilliseconds) | Integer | `200` | Maximum natural typing delay; values below the minimum are swapped safely. ... |
 | [`AzerothVoices.Typing.SubtractGenerationTime`](#azerothvoicestypingsubtractgenerationtime) | Boolean (`0` or `1`) | `1` | Legacy compatibility: if both range keys above are absent, AzerothVoices.Ty... |
-| [`AzerothVoices.Reply.MaximumCharacters`](#azerothvoicesreplymaximumcharacters) | Integer (Characters, minimum 1; default 120) | `120` | Maximum character budget per delivered reply line. (Characters, default 120) |
+| [`AzerothVoices.Reply.MaximumCharacters`](#azerothvoicesreplymaximumcharacters) | Integer (Characters, minimum 1; default 140) | `140` | Maximum character budget per delivered reply line. (Characters, default 140) |
 | [`AzerothVoices.Reply.MaximumLines`](#azerothvoicesreplymaximumlines) | Integer | `2` | Maximum delivered lines/parts per request (dynamically capped by length plan). |
 | [`AzerothVoices.Reply.SentenceAwareSplitting`](#azerothvoicesreplysentenceawaresplitting) | Boolean (`0` or `1`) | `1` | Enables structured, sentence-aware line breaking for delivered dialogue. Wh... |
 | [`AzerothVoices.Reply.ShortTurnTokenCap.Enable`](#azerothvoicesreplyshortturntokencapenable) | Boolean (`0` or `1`) | `1` | Dynamically clamps token ceiling and limits output to 1 line for short greetings ('hi', 'hey', 'yo', 'ready', etc.). |
@@ -3982,9 +4010,9 @@ human within SayDistance; Party actors require a real human in the same party su
 
 ### <a id="azerothvoicesreplymaximumcharacters"></a>`AzerothVoices.Reply.MaximumCharacters`
 
-- **Data Type**: Integer (Characters, minimum 1; default 120.)
-- **Default Value**: `120`
-- **Description**: Maximum character budget per delivered reply line. Messages are cleanly split on sentence and clause boundaries so each message fits within this character limit without sentence starvation. (Characters, minimum 1; default 120.)
+- **Data Type**: Integer (Characters, minimum 1; default 140.)
+- **Default Value**: `140`
+- **Description**: Maximum character budget per delivered reply line. Messages are cleanly split on sentence and clause boundaries so each message fits within this character limit without sentence starvation. (Characters, minimum 1; default 140.)
 - **Operator Guidance & Impact**: Enforces the maximum character length for each individual delivered line. With per-line budgeting, Line 1 no longer cannibalizes Line 2. Values around 80-120 produce natural, believable WoW chat lines.
 
 ### <a id="azerothvoicesreplymaximumlines"></a>`AzerothVoices.Reply.MaximumLines`
@@ -4481,9 +4509,9 @@ All conversational PlayerBots understand English plus one shared secondary langu
 |---|---|---|
 | `Enable` | `0` | Master switch; disabled bypasses language prompts, classification and repair. |
 | `Secondary` | `""` | One preset shared by all bots; codes are case-insensitive. Invalid enabled selection disables language support with a diagnostic. |
-| `ScopeSecondaryChance` | See example below | Percentage for each scope's bot-started speech (e.g. World:10, Channel:0). Set `World:0` to keep World chat strictly English. |
+| `ScopeSecondaryChance` | `World:10,Guild:100,Party:100,Raid:0,Whisper:100,Say:20,Yell:10,Channel:0` | Percentage for each scope's bot-started speech; set `World:0` to keep World chat strictly English. |
 | `PreserveGameTerms` | `1` | Preserve supplied English terminology, game names and class/race labels; translate surrounding prose. Names, commands and functional links remain protected in either mode. |
-| `Repair.Enable` | `0` | Permit at most one extra API request after a detectable language/protocol error. Valid replies need no extra call. If the key is omitted, the code fallback is enabled. |
+| `Repair.Enable` | `0` | Permit at most one extra API request after a detectable language/protocol error. Valid replies need no extra call. The code fallback matches the shipped default (`0`). |
 
 ```ini
 AzerothVoices.Language.Enable = 0
@@ -4501,7 +4529,7 @@ A percentage of 0 selects English only, 50 selects either language equally over 
 
 Setting `World:0` forces English in World chat for both bot-initiated speech and replies. `Channel:0` ensures General, Trade, and other public channels remain in English.
 
-Scope names are case-insensitive. Missing scopes receive World:50, Channel:0, and 100 for other listed scopes. Unknown/duplicate scopes, malformed integers or values outside 0–100 invalidate the entire list and restore those defaults with a diagnostic. Percentages are chosen in C++, not rolled by the model.
+Scope names are case-insensitive. Missing scopes use the shipped default map (`World:10,Guild:100,Party:100,Raid:0,Whisper:100,Say:20,Yell:10,Channel:0`). Unknown/duplicate scopes, malformed integers or values outside 0–100 invalidate the entire list and restore that default map with a diagnostic. Percentages are chosen in C++, not rolled by the model.
 
 ### Repair and verification
 
@@ -4594,26 +4622,30 @@ AzerothVoices.GossipRelay.CooldownSeconds = 600
 
 Azeroth Voices supports physical emote gestures (such as nod, shrug, laugh), delayed listener reactions, third-person roleplay `/emote` text, and temporary NPC facing turns during spatial dialogue.
 
-In strict adherence to **The Unediting Doctrine**, all visual features are implemented exclusively in module space and default to `0` (disabled) out of the box.
+In strict adherence to **The Unediting Doctrine**, all visual features are implemented exclusively in module space. Gesture, listener-reaction and roleplay-text switches default to `0` (disabled); NPC speech gestures (`NpcTalk`) and NPC facing (`NpcFaceTarget`) default to `1` (enabled).
 
 ### Settings and shipped defaults
 
 | Setting (prefix `AzerothVoices.Emotes.`) | Default | Behavior |
 |---|---|---|
 | `BotTalk` | `0` | Enables speaker emote gestures for PlayerBots during whispers, party, raid, say, and yell. |
-| `NpcTalk` | `0` | Enables speaker emote gestures for NPCs during say and proximity chatter. |
+| `NpcTalk` | `1` | Enables speaker emote gestures for NPCs during say and proximity chatter. |
+| `NpcTalk.Chance` | `100` | Percentage chance that an eligible NPC speech line also plays an emote gesture. |
 | `General` | `0` | Enables speaker emote gestures in public channels (World, General, Trade, LocalDefense). |
 | `ListenerReactions` | `0` | Enables delayed listener reactions (750ms after speech) for nearby conversation partners. |
 | `RoleplayText` | `0` | Enables third-person text emotes (`CHAT_MSG_EMOTE`, e.g. *"Bob nods thoughtfully."*). |
-| `NpcFaceTarget` | `0` | Enables temporary NPC facing turns towards the speaker or conversational partner during dialogue. |
+| `NpcFaceTarget` | `1` | Enables temporary NPC facing turns towards the speaker or conversational partner during dialogue. |
+| `NpcFaceDurationSeconds` | `5` | Duration in seconds of the temporary NPC facing lease (range 1-60). |
 
 ```ini
 AzerothVoices.Emotes.BotTalk = 0
-AzerothVoices.Emotes.NpcTalk = 0
+AzerothVoices.Emotes.NpcTalk = 1
+AzerothVoices.Emotes.NpcTalk.Chance = 100
 AzerothVoices.Emotes.General = 0
 AzerothVoices.Emotes.ListenerReactions = 0
 AzerothVoices.Emotes.RoleplayText = 0
-AzerothVoices.Emotes.NpcFaceTarget = 0
+AzerothVoices.Emotes.NpcFaceTarget = 1
+AzerothVoices.Emotes.NpcFaceDurationSeconds = 5
 ```
 
 ### Route vs. Visual Effect Matrix
@@ -4638,7 +4670,7 @@ The engine parses and strips this payload via pure SAX (`ExtractAndStripEffects`
 ### Timing, Cooldowns & Safe Idle Invariants
 
 - **750ms Listener Reaction Delay**: Listener gestures are enqueued with a 750ms delay so listeners react naturally after dialogue delivery.
-- **1500ms NPC Facing Lease**: NPCs safely turn to face their conversational partner, holding that heading for 1500ms before smoothly restoring their original spawn orientation.
+- **NPC Facing Lease**: NPCs safely turn to face their conversational partner, holding that heading for `AzerothVoices.Emotes.NpcFaceDurationSeconds` (default 5s) before smoothly restoring their original spawn orientation.
 - **Safe Idle Requirements**: Facing turns and gestures execute only when units are out of combat, not casting spells, not moving, and under `IDLE_MOTION_TYPE`. Any aggro, movement, or damage immediately breaks the facing lease.
 - **Per-Actor Cooldowns**: Speaker gestures 8s, listener reactions 10s, roleplay text emotes 5s, facing turns 2s.
 - **Native Range**: Respects native client visibility grids; out-of-range clients are never sent unnecessary packets.
@@ -4649,7 +4681,7 @@ Reload settings on the fly without server restart:
 ```text
 .av reload
 ```
-To instantly revert all visual effects to pristine Vanilla behavior, set all 6 switches to `0` and reload.
+To instantly revert all visual effects to pristine Vanilla behavior, set all `AzerothVoices.Emotes.*` switches (including `NpcTalk` and `NpcFaceTarget`) to `0` and reload.
 
 ---
 
@@ -4690,7 +4722,7 @@ AzerothVoices.Emotes.Interactive.PvPSpectatorEnable = 0
    - Triggers staggered visual reactions (500ms - 2000ms delay per bot) creating vibrant party dynamics without API calls.
 
 3. **Town NPC Mirroring with Safe Facing Leases**:
-   - Friendly and neutral town creatures (vendors, innkeepers, guards) temporarily turn to face the player using a safe 1500ms `FacingLease`, perform the mirror emote, and then restore their orientation.
+   - Friendly and neutral town creatures (vendors, innkeepers, guards) temporarily turn to face the player using a safe `FacingLease` sized by `AzerothVoices.Emotes.NpcFaceDurationSeconds` (default 5s), perform the mirror emote, and then restore their orientation.
    - Scripted, quest-giver, and hostile creatures are protected to prevent disrupting game progression.
 
 4. **PvP & Duel Spectator Reactions**:
@@ -4698,6 +4730,44 @@ AzerothVoices.Emotes.Interactive.PvPSpectatorEnable = 0
 
 5. **Safe Idle & Combat Guard**:
    - All interactive emotes check `!actor->IsInCombat()`, `!actor->IsNonMeleeSpellCasted(false)`, and idle state. In combat or motion, emotes are gracefully bypassed.
+
+---
+
+## 26A. Voice proximity prompts and concurrent replies
+
+These settings apply only to hidden spoken-only proximity voice transcripts (Say, Yell, Party). Normal typed chat, ambient scenes, Barrens, guild replies, events, and automatic boss lines are unaffected. Set `AzerothVoices.VoiceProximity.Enable = 0` for instant rollback to normal typed-chat prompts.
+
+| Setting (prefix `AzerothVoices.VoiceProximity.`) | Default | Behavior |
+|---|---|---|
+| `Enable` | `1` | Enables the dedicated voice-proximity prompt and token overrides. |
+| `MinTokens` | `20` | Minimum output token budget rolled for voice-proximity replies (clamped 1-512; swapped with MaxTokens if inverted). |
+| `MaxTokens` | `60` | Maximum output token budget rolled for voice-proximity replies (clamped 1-512). |
+| `MaxChars` | `0` | Maximum characters per split line (clamped 0-240); `0` inherits `AzerothVoices.Reply.MaximumCharacters`. |
+| `PrePrompt` | `You are <bot name>, a level <bot level> <bot race> <bot class> in <bot subzone>, <bot zone>. <bot personality block>` | Role/pre-prompt template for PlayerBot voice-proximity replies. |
+| `RpgPrompt` | `You are <bot name>, an NPC in <bot subzone>, <bot zone>. Reply briefly in character.` | Role/pre-prompt template for NPC voice-proximity replies. |
+| `Prompt` | *(empty)* | User prompt template; empty inherits `AiPlayerbot.LLMPrompt`. |
+| `PostPrompt` | *(empty)* | Optional response cue appended after the user prompt. |
+| `IncludeGlobalPrompt` | `0` | Include the global system prompt block. |
+| `IncludeChannelRules` | `0` | Include channel-rule guidance. |
+| `IncludeLengthGuidance` | `0` | Include adaptive length guidance. |
+| `IncludeTargetNote` | `0` | Include the target note. |
+| `IncludeDisposition` | `1` | Include NPC disposition context. |
+| `IncludeTone` | `0` | Include the bot's persistent speaking tone. |
+| `IncludeTraits` | `0` | Include personality traits. |
+| `IncludeBackstory` | `0` | Include personality backstory. |
+| `IncludeMemory` | `0` | Include deterministic memory items. |
+| `IncludeSentiment` | `0` | Include sentiment tier context. |
+| `IncludeSentimentDelta` | `0` | Include sentiment delta guidance. |
+| `IncludeHistory` | `0` | Include bounded conversation history. |
+| `IncludeSurroundingChat` | `0` | Include recent surrounding chat. |
+| `IncludeEnvironment` | `0` | Include live environment context. |
+| `IncludeTalentSpec` | `0` | Include the bot's talent specialization. |
+| `IncludeLore` | `0` | Include boss/instance lore context. |
+| `IncludeRag` | `0` | Include local RAG excerpts. |
+| `IncludeEffectsOffer` | `0` | Offer optional emote/facing effects in the response. |
+| `IncludeLanguageInstruction` | `0` | Include secondary-language instructions. |
+| `AllowMultiVoice` | `1` | Allow multiple concurrent voice responders and skip the 4s Responsive PartyGate shift on Party/Raid; `0` forces max 1 responder. |
+| `MaxConcurrentReplies` | `3` | Maximum concurrent responders per message when `AllowMultiVoice = 1` (clamped 1-8). |
 
 ---
 
@@ -4719,7 +4789,7 @@ When an event or message triggers an actor to speak, `AzerothVoicesManager` disp
 | :--- | :---: | :--- |
 | **Standard Turn** | **1 call** | Bot generates response text and extracts sentiment/emotes/intent within a single round-trip. |
 | **Provider Thinking / Reasoning Fallback** | **2 calls** | If the configured LLM endpoint rejects the reasoning parameter (`o1`/`o3`/`DeepSeek-R1`/`Gemini-Thinking`), `AzerothVoicesManager` automatically retries the exact same prompt immediately with `suppressReasoning = true`. |
-| **Language Protocol Violation Repair** | **2 calls** | If `AzerothVoices.Language.Repair = 1` and the LLM responds in the wrong alphabet/language format, the module executes a second repair call (`repair.systemPrompt += "\nYour previous response violated the language protocol..."`). |
+| **Language Protocol Violation Repair** | **2 calls** | If `AzerothVoices.Language.Repair.Enable = 1` and the LLM responds in the wrong alphabet/language format, the module executes a second repair call (`repair.systemPrompt += "\nYour previous response violated the language protocol..."`). |
 | **Intent & Sentiment Extraction** | **0 extra calls** | Intent analysis (`AzerothVoicesIntent.cpp`) is computed locally in C++ with rule heuristics; Sentiment score adjustment is returned inside the same response JSON or delta tag (`ExtractSentimentDelta`). Zero extra API calls. |
 
 ---
