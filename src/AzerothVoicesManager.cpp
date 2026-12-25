@@ -8754,9 +8754,14 @@ namespace AzerothVoices
         try
         {
         fs::path directory(m_config->ragDirectory);
-        std::vector<fs::path> candidates = { directory, fs::path("modules/mod-azeroth-voices/data/rag") };
+        std::vector<fs::path> candidates = {
+            directory,
+            fs::path("modules/mod-azeroth-voices/data/rag"),
+            fs::path("modules/mod-twow-azeroth-voices/data/rag")
+        };
 #ifdef TW_SOURCE_MODULES_DIR
         candidates.push_back(fs::path(TW_SOURCE_MODULES_DIR) / "mod-azeroth-voices" / "data" / "rag");
+        candidates.push_back(fs::path(TW_SOURCE_MODULES_DIR) / "mod-twow-azeroth-voices" / "data" / "rag");
 #endif
         for (fs::path const& candidate : candidates)
             if (fs::exists(candidate) && fs::is_directory(candidate))
@@ -11633,12 +11638,15 @@ namespace AzerothVoices
 
         std::vector<fs::path> candidates = {
             fs::path("modules/mod-azeroth-voices/data/instance_lore.json"),
+            fs::path("modules/mod-twow-azeroth-voices/data/instance_lore.json"),
             fs::path("data/instance_lore.json")
         };
         if (!m_config->ragDirectory.empty())
             candidates.push_back(fs::path(m_config->ragDirectory).parent_path() / "instance_lore.json");
 #ifdef TW_SOURCE_MODULES_DIR
         candidates.push_back(fs::path(TW_SOURCE_MODULES_DIR) / "mod-azeroth-voices" / "data" /
+            "instance_lore.json");
+        candidates.push_back(fs::path(TW_SOURCE_MODULES_DIR) / "mod-twow-azeroth-voices" / "data" /
             "instance_lore.json");
 #endif
 

@@ -15,12 +15,16 @@ if(TORTOISE_MODULE_CMAKE_PHASE STREQUAL "POST_TARGETS")
   endif()
 
   if(TARGET ${AV_TARGET})
+    target_compile_features(${AV_TARGET} PRIVATE cxx_std_17)
     if(WIN32)
       target_include_directories(${AV_TARGET} BEFORE PRIVATE
         "${CMAKE_SOURCE_DIR}/dep/windows/include/zlib"
         "${CMAKE_SOURCE_DIR}/dep/windows/include"
         "${CMAKE_SOURCE_DIR}/dep/include-windows")
       target_compile_definitions(${AV_TARGET} PRIVATE ZLIB_INTERNAL)
+      # Core bundles OpenSSL 1.0.2k; cpp-httplib's Windows HTTPS backend needs
+      # WinHTTP alongside the bundled OpenSSL libraries.
+      target_link_libraries(${AV_TARGET} PUBLIC winhttp)
       if(OPENSSL_DEBUG_LIBRARIES)
         target_link_libraries(${AV_TARGET} PUBLIC
           $<$<CONFIG:Debug>:${OPENSSL_DEBUG_LIBRARIES}>
