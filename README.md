@@ -579,7 +579,9 @@ Pull requests and issues are warmly welcomed! When contributing:
 
 ## License
 
-This project is licensed under the open-source **Affero General Public License (AGPLv3)** / **MIT**, matching the underlying custom vMaNGOS ecosystem.
+This project is licensed under the **GNU General Public License v2 or later (`GPL-2.0-or-later`)**, matching `Ildourol/core`. See [LICENSE](LICENSE) for the full text.
+
+Vendored third-party dependency `src/httplib.h` (cpp-httplib v0.14.0, Copyright (c) 2023 Yuji Hirose) remains under the **MIT License** as stated in its file header.
 
 ## Database Setup (VMaNGOS)
 
