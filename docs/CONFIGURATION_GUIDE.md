@@ -4768,6 +4768,9 @@ These settings apply only to hidden spoken-only proximity voice transcripts (Say
 | `IncludeLanguageInstruction` | `0` | Include secondary-language instructions. |
 | `AllowMultiVoice` | `1` | Allow multiple concurrent voice responders and skip the 4s Responsive PartyGate shift on Party/Raid; `0` forces max 1 responder. |
 | `MaxConcurrentReplies` | `3` | Maximum concurrent responders per message when `AllowMultiVoice = 1` (clamped 1-8). |
+| `ReplyDelay.Enable` | `1` | Enable simulated reply delay for voice-proximity replies only (ordinary typed chat stays on `AzerothVoices.Typing.*`). |
+| `ReplyDelay.MinimumDelayPerCharacterMilliseconds` | `25` | Minimum simulated reply delay per character for voice-proximity replies (ms/char, minimum 0). |
+| `ReplyDelay.MaximumDelayPerCharacterMilliseconds` | `100` | Maximum simulated reply delay per character for voice-proximity replies (ms/char, minimum 0; swapped if below minimum). |
 
 ---
 

@@ -3694,4 +3694,25 @@ AzerothVoices.VoiceProximity.AllowMultiVoice = 1
 #     Default:     3
 AzerothVoices.VoiceProximity.MaxConcurrentReplies = 3
 
+# AzerothVoices.VoiceProximity.ReplyDelay.Enable
+#     Description: Enables simulated reply delay exclusively for voice-proximity replies
+#                  (hidden spoken-only Say/Yell/Party transcripts). Ordinary typed chat
+#                  continues to use AzerothVoices.Typing.* and is unaffected.
+#     Accepted:    0/1
+#     Default:     1
+AzerothVoices.VoiceProximity.ReplyDelay.Enable = 1
+
+# AzerothVoices.VoiceProximity.ReplyDelay.MinimumDelayPerCharacterMilliseconds
+#     Description: Minimum simulated reply delay for voice-proximity replies only; one
+#                  rate is randomly selected between min and max per delivered line.
+#                  (Ms/character, minimum 0.)
+#     Default:     25
+AzerothVoices.VoiceProximity.ReplyDelay.MinimumDelayPerCharacterMilliseconds = 25
+
+# AzerothVoices.VoiceProximity.ReplyDelay.MaximumDelayPerCharacterMilliseconds
+#     Description: Maximum simulated reply delay for voice-proximity replies only; values
+#                  below the minimum are swapped safely. (Ms/character, minimum 0.)
+#     Default:     100
+AzerothVoices.VoiceProximity.ReplyDelay.MaximumDelayPerCharacterMilliseconds = 100
+
 

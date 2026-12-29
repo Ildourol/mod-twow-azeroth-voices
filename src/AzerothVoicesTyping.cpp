@@ -57,21 +57,30 @@ namespace AzerothVoices
             return *this;
         }
 
-        minimum = NormalizeTypingDelay(
+        LoadRange(
             "AzerothVoices.Typing.MinimumDelayPerCharacterMilliseconds",
-            configuredMinimum, DefaultMinimumTypingDelayMilliseconds);
-        maximum = NormalizeTypingDelay(
             "AzerothVoices.Typing.MaximumDelayPerCharacterMilliseconds",
-            configuredMaximum, DefaultMaximumTypingDelayMilliseconds);
+            DefaultMinimumTypingDelayMilliseconds,
+            DefaultMaximumTypingDelayMilliseconds);
+        return *this;
+    }
+
+    void TypingDelayRange::LoadRange(char const* minimumKey, char const* maximumKey,
+                                     uint32_t defaultMinimum, uint32_t defaultMaximum)
+    {
+        int32_t const configuredMinimum = sConfig.GetIntDefault(minimumKey, MissingTypingDelay);
+        int32_t const configuredMaximum = sConfig.GetIntDefault(maximumKey, MissingTypingDelay);
+
+        minimum = NormalizeTypingDelay(minimumKey, configuredMinimum, defaultMinimum);
+        maximum = NormalizeTypingDelay(maximumKey, configuredMaximum, defaultMaximum);
 
         if (maximum < minimum)
         {
             sLog.outError(
-                "[AzerothVoices][CONFIG] Typing maximum delay %u is below minimum %u; swapping the values.",
-                maximum, minimum);
+                "[AzerothVoices][CONFIG] %s=%u is below %s=%u; swapping the values.",
+                maximumKey, maximum, minimumKey, minimum);
             std::swap(minimum, maximum);
         }
-        return *this;
     }
 
     TypingDelayRange::operator uint32_t() const

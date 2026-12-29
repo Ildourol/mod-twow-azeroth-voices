@@ -6046,8 +6046,18 @@ namespace AzerothVoices
 
             RecordGeneratedMessage(completion, lines);
 
-            uint64_t cumulativeDelay = m_config->typingSimulationEnabled
-                ? m_config->typingBaseDelayMilliseconds : 0;
+            bool const vpReplyDelay = completion.request.voiceProximity;
+            bool const delaySimEnabled = vpReplyDelay
+                ? m_config->voiceProximityReplyDelayEnabled
+                : m_config->typingSimulationEnabled;
+            uint32_t const delayBaseMs = vpReplyDelay
+                ? 0u
+                : m_config->typingBaseDelayMilliseconds;
+            TypingDelayRange const& delayRange = vpReplyDelay
+                ? m_config->voiceProximityReplyDelayPerCharacterMilliseconds
+                : m_config->typingDelayPerCharacterMilliseconds;
+
+            uint64_t cumulativeDelay = delaySimEnabled ? delayBaseMs : 0;
             if (completion.request.trigger == "targeted-npc-observer" ||
                 completion.request.trigger == "npc-reply-observer" ||
                 completion.request.trigger == "targeted-bot-observer" ||
@@ -6059,12 +6069,12 @@ namespace AzerothVoices
                 cumulativeDelay += static_cast<uint64_t>(completion.request.generalInitialDelaySeconds) * 1000;
             for (size_t i = 0; i < lines.size(); ++i)
             {
-                uint64_t lineDelay = m_config->typingSimulationEnabled
-                    ? static_cast<uint64_t>(lines[i].size()) * m_config->typingDelayPerCharacterMilliseconds
+                uint64_t lineDelay = delaySimEnabled
+                    ? static_cast<uint64_t>(lines[i].size()) * delayRange
                     : 0;
                 cumulativeDelay += lineDelay;
                 uint64_t effectiveDelay = cumulativeDelay;
-                if (m_config->typingSimulationEnabled && m_config->subtractGenerationTime)
+                if (delaySimEnabled && m_config->subtractGenerationTime)
                     effectiveDelay = effectiveDelay > completion.elapsedMilliseconds
                         ? effectiveDelay - completion.elapsedMilliseconds : 0;
 
@@ -6094,7 +6104,7 @@ namespace AzerothVoices
                 line.lineCount = lines.size();
                 line.waitForOwner = false;
                 m_scheduled.push_back(std::move(line));
-                if (m_config->typingSimulationEnabled)
+                if (delaySimEnabled)
                     cumulativeDelay += 500;
             }
 
@@ -6135,9 +6145,9 @@ namespace AzerothVoices
 
                         uint32_t const exchangeDuration = EstimateExchangeMilliseconds(
                             linesAdded,
-                            m_config->typingSimulationEnabled,
-                            m_config->typingBaseDelayMilliseconds,
-                            m_config->typingDelayPerCharacterMilliseconds,
+                            delaySimEnabled,
+                            delayBaseMs,
+                            delayRange,
                             60,
                             500
                         );

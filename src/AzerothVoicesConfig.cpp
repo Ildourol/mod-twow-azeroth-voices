@@ -1269,6 +1269,12 @@ namespace AzerothVoices
         c.voiceProximityIncludeLanguageInstruction = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.IncludeLanguageInstruction", false);
         c.voiceAllowMultiVoice = sConfig.GetBoolDefault("AzerothVoices.VoiceProximity.AllowMultiVoice", true);
         c.voiceMaxConcurrentReplies = Clamped("AzerothVoices.VoiceProximity.MaxConcurrentReplies", 3, 1, 8);
+        c.voiceProximityReplyDelayEnabled = sConfig.GetBoolDefault(
+            "AzerothVoices.VoiceProximity.ReplyDelay.Enable", true);
+        c.voiceProximityReplyDelayPerCharacterMilliseconds.LoadRange(
+            "AzerothVoices.VoiceProximity.ReplyDelay.MinimumDelayPerCharacterMilliseconds",
+            "AzerothVoices.VoiceProximity.ReplyDelay.MaximumDelayPerCharacterMilliseconds",
+            25, 100);
 
         return c;
     }

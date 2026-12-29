@@ -41,7 +41,12 @@ namespace AzerothVoices
         uint32_t minimum = 50;
         uint32_t maximum = 100;
 
+        TypingDelayRange() = default;
+        TypingDelayRange(uint32_t minMs, uint32_t maxMs) : minimum(minMs), maximum(maxMs) {}
+
         TypingDelayRange& operator=(uint32_t legacyDelayMilliseconds);
+        void LoadRange(char const* minimumKey, char const* maximumKey,
+                       uint32_t defaultMinimum, uint32_t defaultMaximum);
         operator uint32_t() const;
     };
 
@@ -712,6 +717,8 @@ namespace AzerothVoices
         bool voiceProximityIncludeLanguageInstruction = false;
         bool voiceAllowMultiVoice = true;
         uint32_t voiceMaxConcurrentReplies = 3;
+        bool voiceProximityReplyDelayEnabled = true;
+        TypingDelayRange voiceProximityReplyDelayPerCharacterMilliseconds{ 25, 100 };
 
         static Config Load();
         std::string ResolveApiKey() const;
