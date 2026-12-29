@@ -38,8 +38,8 @@ namespace AzerothVoices
 
     struct TypingDelayRange
     {
-        uint32_t minimum = 100;
-        uint32_t maximum = 200;
+        uint32_t minimum = 50;
+        uint32_t maximum = 100;
 
         TypingDelayRange& operator=(uint32_t legacyDelayMilliseconds);
         operator uint32_t() const;

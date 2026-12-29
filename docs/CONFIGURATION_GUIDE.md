@@ -3962,8 +3962,8 @@ human within SayDistance; Party actors require a real human in the same party su
 | :--- | :--- | :--- | :--- |
 | [`AzerothVoices.Typing.Enable`](#azerothvoicestypingenable) | Boolean (`0` or `1`) | `1` | Delays delivery so generated chat appears naturally typed. (Default 1) |
 | [`AzerothVoices.Typing.BaseDelayMilliseconds`](#azerothvoicestypingbasedelaymilliseconds) | Integer (Milliseconds, minimum 0; default 0) | `0` | Fixed delay added to each line. (Milliseconds, minimum 0; default 0) |
-| [`AzerothVoices.Typing.MinimumDelayPerCharacterMilliseconds`](#azerothvoicestypingminimumdelaypercharactermilliseconds) | Integer | `100` | Minimum natural typing delay; one speed is randomly selected between the mi... |
-| [`AzerothVoices.Typing.MaximumDelayPerCharacterMilliseconds`](#azerothvoicestypingmaximumdelaypercharactermilliseconds) | Integer | `200` | Maximum natural typing delay; values below the minimum are swapped safely. ... |
+| [`AzerothVoices.Typing.MinimumDelayPerCharacterMilliseconds`](#azerothvoicestypingminimumdelaypercharactermilliseconds) | Integer | `50` | Minimum natural typing delay; one speed is randomly selected between the mi... |
+| [`AzerothVoices.Typing.MaximumDelayPerCharacterMilliseconds`](#azerothvoicestypingmaximumdelaypercharactermilliseconds) | Integer | `100` | Maximum natural typing delay; values below the minimum are swapped safely. ... |
 | [`AzerothVoices.Typing.SubtractGenerationTime`](#azerothvoicestypingsubtractgenerationtime) | Boolean (`0` or `1`) | `1` | Legacy compatibility: if both range keys above are absent, AzerothVoices.Ty... |
 | [`AzerothVoices.Reply.MaximumCharacters`](#azerothvoicesreplymaximumcharacters) | Integer (Characters, minimum 1; default 140) | `140` | Maximum character budget per delivered reply line. (Characters, default 140) |
 | [`AzerothVoices.Reply.MaximumLines`](#azerothvoicesreplymaximumlines) | Integer | `2` | Maximum delivered lines/parts per request (dynamically capped by length plan). |
@@ -3990,15 +3990,15 @@ human within SayDistance; Party actors require a real human in the same party su
 ### <a id="azerothvoicestypingminimumdelaypercharactermilliseconds"></a>`AzerothVoices.Typing.MinimumDelayPerCharacterMilliseconds`
 
 - **Data Type**: Integer
-- **Default Value**: `100`
-- **Description**: Minimum natural typing delay; one speed is randomly selected between the minimum and maximum for each delivered reply line. (Ms/character, minimum 0; default 100)
+- **Default Value**: `50`
+- **Description**: Minimum natural typing delay; one speed is randomly selected between the minimum and maximum for each delivered reply line. (Ms/character, minimum 0; default 50)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicestypingmaximumdelaypercharactermilliseconds"></a>`AzerothVoices.Typing.MaximumDelayPerCharacterMilliseconds`
 
 - **Data Type**: Integer
-- **Default Value**: `200`
-- **Description**: Maximum natural typing delay; values below the minimum are swapped safely. (Ms/character, minimum 0; default 200)
+- **Default Value**: `100`
+- **Description**: Maximum natural typing delay; values below the minimum are swapped safely. (Ms/character, minimum 0; default 100)
 - **Operator Guidance & Impact**: Refer to the technical description above to calibrate this value for your server environment.
 
 ### <a id="azerothvoicestypingsubtractgenerationtime"></a>`AzerothVoices.Typing.SubtractGenerationTime`

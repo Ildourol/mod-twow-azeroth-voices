@@ -2941,20 +2941,21 @@ AzerothVoices.Typing.BaseDelayMilliseconds = 0
 #     Description: Minimum natural typing delay; one speed is randomly selected between
 #                  the minimum and maximum for each delivered reply line. (Ms/character,
 #                  minimum 0.)
-#     Default:     100
+#     Default:     50
 #
 #     Realistic typing speeds:
 #     - 400ms per char = 2.5 chars/sec (slow/casual)
 #     - 250ms per char = 4 chars/sec (average human)
 #     - 150ms per char = 6.7 chars/sec (proficient)
 #     - 100ms per char = 10 chars/sec (professional)
-AzerothVoices.Typing.MinimumDelayPerCharacterMilliseconds = 100
+#     - 50ms per char = 20 chars/sec (fast)
+AzerothVoices.Typing.MinimumDelayPerCharacterMilliseconds = 50
 
 # AzerothVoices.Typing.MaximumDelayPerCharacterMilliseconds
 #     Description: Maximum natural typing delay; values below the minimum are swapped
 #                  safely. (Ms/character, minimum 0.)
-#     Default:     200
-AzerothVoices.Typing.MaximumDelayPerCharacterMilliseconds = 200
+#     Default:     100
+AzerothVoices.Typing.MaximumDelayPerCharacterMilliseconds = 100
 
 # AzerothVoices.Typing.SubtractGenerationTime
 #     Description: Legacy compatibility: if both range keys above are absent,
